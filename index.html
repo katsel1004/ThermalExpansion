@@ -1,0 +1,1657 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>선팽창계수 차이와 열응력 시뮬레이션</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- 가독성 높은 한글·영문 웹폰트 (오프라인 시 시스템 폰트 자동 대체) -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* 기본 타이포그래피 및 숫자 정렬(슬라이더 조작 시 흔들림 방지) */
+    body {
+      font-family: 'Pretendard', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      background: linear-gradient(135deg, #f1f5f9 0%, #e0e7ff 45%, #f8fafc 100%);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 실험실 모눈 배경 패턴 */
+    .blueprint-grid {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .blueprint-grid-dark {
+      background: radial-gradient(circle at 50% 45%, #1e293b 0%, #0f172a 100%);
+      background-size: 100% 100%;
+    }
+
+    /* 커스텀 온도 슬라이더 디자인 (22px 손잡이 기준 정확한 눈금 정렬) */
+    input[type='range'].temp-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      border-radius: 9999px;
+      background: linear-gradient(
+        to right,
+        #3b82f6 0%,
+        #93c5fd 26%,
+        #cbd5e1 30.77%,
+        #fde68a 58%,
+        #f97316 82%,
+        #ef4444 100%
+      );
+      outline: none;
+      cursor: pointer;
+      box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.2);
+    }
+
+    input[type='range'].temp-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3.5px solid #4f46e5;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+      cursor: grab;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    input[type='range'].temp-slider::-webkit-slider-thumb:hover,
+    input[type='range'].temp-slider::-webkit-slider-thumb:active {
+      transform: scale(1.15);
+      cursor: grabbing;
+    }
+
+    input[type='range'].temp-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 3.5px solid #4f46e5;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+      cursor: grab;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    /* 커스텀 선팽창계수 미세조정 슬라이더 */
+    input[type='range'].mini-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: #cbd5e1;
+      outline: none;
+    }
+    input[type='range'].mini-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #4f46e5;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    }
+    input[type='range'].mini-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #4f46e5;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* SVG 요소 부드러운 물리 애니메이션 */
+    .svg-smooth {
+      transition: all 0.22s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    /* 공기 누출 애니메이션 (전구 파손 시) */
+    @keyframes airLeak {
+      0% { transform: translateY(14px); opacity: 0; }
+      35% { opacity: 0.9; }
+      100% { transform: translateY(-28px); opacity: 0; }
+    }
+    .leak-particle {
+      animation: airLeak 1.6s infinite ease-out;
+    }
+    .leak-particle.delay-1 { animation-delay: 0.55s; }
+    .leak-particle.delay-2 { animation-delay: 1.1s; }
+
+    /* 경고 시 미세 펄스 효과 */
+    @keyframes stressPulse {
+      0%, 100% { opacity: 0.45; }
+      50% { opacity: 0.95; }
+    }
+    .stress-pulse {
+      animation: stressPulse 1.3s infinite ease-in-out;
+    }
+
+    /* 균열 등장 효과 */
+    @keyframes crackAppear {
+      from { opacity: 0; stroke-dashoffset: 120; }
+      to { opacity: 1; stroke-dashoffset: 0; }
+    }
+    .crack-line {
+      stroke-dasharray: 120;
+      animation: crackAppear 0.35s ease-out forwards;
+    }
+
+    /* 탭 전환 부드러운 페이드 */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in {
+      animation: fadeIn 0.25s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800 py-4 px-3 sm:py-7 sm:px-6">
+  <div class="max-w-5xl mx-auto bg-white rounded-3xl shadow-xl shadow-slate-300/50 border border-slate-200/80 overflow-hidden">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-gradient-to-r from-indigo-700 via-blue-700 to-cyan-700 text-white px-5 py-5 sm:px-8 sm:py-6">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div class="inline-flex items-center gap-1.5 bg-white/15 backdrop-blur-sm border border-white/20 text-xs font-semibold px-2.5 py-1 rounded-full mb-2">
+            <span>고등학교 2학년 · 역학과 에너지</span>
+            <span class="opacity-60">|</span>
+            <span>열팽창 실험실</span>
+          </div>
+          <h1 class="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight flex items-center gap-2.5">
+            <svg class="w-7 h-7 sm:w-8 sm:h-8 shrink-0 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
+              <line x1="11.5" y1="9" x2="11.5" y2="16" stroke="#fde047" stroke-width="2.5"/>
+            </svg>
+            <span>선팽창계수 차이와 열응력 시뮬레이션</span>
+          </h1>
+          <p class="mt-1.5 text-xs sm:text-sm text-indigo-100 leading-relaxed">
+            서로 다른 물질이 온도에 따라 다르게 팽창·수축하면 경계면에 <strong class="text-white">열응력</strong>이 발생합니다.
+            재질과 온도를 직접 바꿔 보며 문제의 원인과 해결 원리를 탐구해 보세요.
+          </p>
+        </div>
+
+        <!-- 공식 요약 뱃지 -->
+        <div class="shrink-0 bg-slate-900/30 border border-white/15 rounded-2xl px-4 py-2.5 text-center sm:text-right">
+          <div class="text-[11px] text-indigo-200 font-medium">열팽창 및 열응력 관계식</div>
+          <div class="text-sm sm:text-base font-bold tracking-wide text-white mt-0.5 tabular-nums">
+            ΔL = L₀ · α · ΔT
+          </div>
+          <div class="text-[11px] text-cyan-200 tabular-nums mt-0.5">
+            σ ∝ E · |Δα| · |ΔT|
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 3가지 교과서 사례 탭 내비게이션 -->
+    <nav class="grid grid-cols-3 bg-slate-50 border-b border-slate-200" aria-label="시뮬레이션 사례 선택">
+      <button id="tab-btn-1" data-tab="1" class="tab-btn group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-3.5 px-2 text-xs sm:text-sm md:text-base font-bold transition-all focus:outline-none">
+        <span class="tab-badge w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors">1</span>
+        <span class="text-center leading-tight">철근 + 콘크리트</span>
+      </button>
+      <button id="tab-btn-2" data-tab="2" class="tab-btn group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-3.5 px-2 text-xs sm:text-sm md:text-base font-bold transition-all focus:outline-none border-x border-slate-200/80">
+        <span class="tab-badge w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors">2</span>
+        <span class="text-center leading-tight">유리 전구 + 도입선</span>
+      </button>
+      <button id="tab-btn-3" data-tab="3" class="tab-btn group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-3.5 px-2 text-xs sm:text-sm md:text-base font-bold transition-all focus:outline-none">
+        <span class="tab-badge w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold transition-colors">3</span>
+        <span class="text-center leading-tight">유리창 + 창틀 + 가스켓</span>
+      </button>
+    </nav>
+
+    <!-- 메인 실험 영역 -->
+    <main class="p-4 sm:p-6 md:p-7 space-y-5">
+
+      <!-- 공통 온도 조절 패널 (-20°C ~ +45°C, 정확한 0°C 눈금) -->
+      <section class="bg-slate-50 rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
+              </svg>
+            </div>
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-800">주변 온도 조절</h2>
+              <p class="text-[11px] sm:text-xs text-slate-500">기준 온도 0°C 대비 변화량 (범위: -20°C ~ 45°C)</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <!-- 빠른 온도 선택 버튼 -->
+            <div class="hidden md:flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200">
+              <button type="button" data-temp="-15" class="quick-temp px-2.5 py-1 text-xs font-semibold rounded-lg text-blue-700 hover:bg-blue-50 transition-colors">한파 -15°C</button>
+              <button type="button" data-temp="0" class="quick-temp px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-700 hover:bg-slate-100 transition-colors">0°C</button>
+              <button type="button" data-temp="35" class="quick-temp px-2.5 py-1 text-xs font-semibold rounded-lg text-orange-700 hover:bg-orange-50 transition-colors">폭염 +35°C</button>
+              <button type="button" data-temp="45" class="quick-temp px-2.5 py-1 text-xs font-semibold rounded-lg text-red-700 hover:bg-red-50 transition-colors">최고 +45°C</button>
+            </div>
+
+            <!-- 현재 온도 배지 -->
+            <div id="temp-display" class="min-w-[84px] text-center text-base sm:text-lg font-extrabold px-3.5 py-1.5 rounded-xl bg-slate-200 text-slate-700 tabular-nums transition-colors">
+              0°C
+            </div>
+
+            <!-- 현재 상황 초기화 버튼 -->
+            <button id="btn-reset" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs sm:text-sm font-bold shadow-sm transition-all" title="현재 실험의 재질과 온도를 초기 조건으로 되돌립니다">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span>초기화</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 슬라이더와 정확한 0°C 눈금 -->
+        <div class="px-1 sm:px-2">
+          <div class="relative pt-1">
+            <input id="temp-slider" type="range" min="-20" max="45" step="1" value="0" class="temp-slider" aria-label="온도 조절 슬라이더" />
+
+            <!-- 눈금선 및 온도 라벨 (22px 손잡이 중심과 수학적으로 일치) -->
+            <div class="relative w-full h-7 mt-1.5 text-[11px] sm:text-xs font-bold select-none tabular-nums">
+              <span class="absolute left-0 flex flex-col items-start text-blue-600">
+                <span class="w-[2px] h-1.5 bg-blue-400 rounded mb-0.5 ml-2"></span>
+                <span>-20°C</span>
+              </span>
+
+              <!-- 0°C 정확한 위치: ratio = 20/65, 보정 = (0.5 - 20/65) * 22px -->
+              <span class="absolute flex flex-col items-center text-slate-700" style="left: calc(30.769% + 4.23px); transform: translateX(-50%);">
+                <span class="w-[2.5px] h-2 bg-slate-500 rounded mb-0.5"></span>
+                <span class="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-800 leading-none">0°C</span>
+              </span>
+
+              <span class="absolute right-0 flex flex-col items-end text-red-600">
+                <span class="w-[2px] h-1.5 bg-red-400 rounded mb-0.5 mr-2"></span>
+                <span>45°C</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- 모바일용 빠른 온도 버튼 -->
+          <div class="flex md:hidden items-center justify-center gap-1.5 mt-2">
+            <button type="button" data-temp="-15" class="quick-temp flex-1 py-1.5 text-xs font-semibold rounded-lg bg-blue-50 text-blue-700 border border-blue-200">-15°C</button>
+            <button type="button" data-temp="0" class="quick-temp flex-1 py-1.5 text-xs font-semibold rounded-lg bg-white text-slate-700 border border-slate-200">0°C</button>
+            <button type="button" data-temp="35" class="quick-temp flex-1 py-1.5 text-xs font-semibold rounded-lg bg-orange-50 text-orange-700 border border-orange-200">+35°C</button>
+            <button type="button" data-temp="45" class="quick-temp flex-1 py-1.5 text-xs font-semibold rounded-lg bg-red-50 text-red-700 border border-red-200">+45°C</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 재질 변수 선택 컨트롤 (탭별 동적 렌더링) -->
+      <section id="controls-container" class="fade-in"></section>
+
+      <!-- 시뮬레이션 시각화 캔버스 (고정밀 인라인 SVG) -->
+      <section id="canvas-container" class="rounded-2xl border border-slate-200/90 overflow-hidden shadow-inner"></section>
+
+      <!-- 실시간 물리량 계기판 & 열응력 게이지 -->
+      <section id="telemetry-container"></section>
+
+      <!-- 진단 결과(안정 / 주의 / 파손) 및 원리 설명 -->
+      <section id="status-container"></section>
+
+      <!-- 해당 사례의 교과서 핵심(문제 / 해결 방법) -->
+      <section id="lesson-container" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></section>
+
+      <!-- 전체 핵심 정리 (첨부 학습지 하단 요약 반영) -->
+      <section class="rounded-2xl bg-gradient-to-r from-indigo-50 via-blue-50 to-violet-50 border border-indigo-200/80 p-4 sm:p-5 flex flex-col sm:flex-row items-start gap-3.5">
+        <div class="shrink-0 flex items-center gap-2 bg-indigo-900 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-sm">
+          <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18h6" />
+            <path d="M10 22h4" />
+            <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14" />
+          </svg>
+          <span>핵심 정리</span>
+        </div>
+        <div class="text-xs sm:text-sm text-indigo-950 leading-relaxed space-y-1">
+          <p class="font-bold">서로 다른 물질을 결합할 때는 선팽창계수 차이로 인한 열응력을 반드시 고려해야 합니다.</p>
+          <p class="text-indigo-900/90">
+            <span class="inline-block font-bold text-indigo-700 mr-1">① 비슷한 재료를 선택</span>하거나(철근+콘크리트, 전구 유리+코바르),
+            <span class="inline-block font-bold text-indigo-700 mx-1">② 움직일 공간(유격)을 제공</span>하거나,
+            <span class="inline-block font-bold text-indigo-700 mx-1">③ 변형 가능한(탄성) 재료</span>(고무 가스켓)로 응력을 흡수해야 합니다.
+          </p>
+          <p class="text-[11px] text-slate-500 pt-1">
+            ※ 시뮬레이션의 실제 길이 변화(ΔL)와 열응력(σ)은 물리 공식 및 재료의 실제 영률(E)·선팽창계수(α)·허용 강도 기준으로 계산되며, 화면의 움직임은 맨눈으로 구분되도록 확대 배율을 명시해 표현했습니다.
+          </p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. 실제 물리 데이터 정의
+     *    - alpha: 선팽창계수 (단위: ×10⁻⁶ / °C)
+     *    - E: 영률 / 탄성 계수 (단위: GPa)
+     *    - limit: 안전 설계 허용 응력 한계 (단위: MPa)
+     *************************************************************************/
+    const CONCRETE_MATRICES = {
+      concrete:     { name: '일반 콘크리트',       alpha: 12.0, E: 30, limit: 3.5, desc: '교량·건물의 표준 구조재 (10~13)', colorA: '#94a3b8', colorB: '#64748b' },
+      concrete_low: { name: '저팽창 콘크리트',     alpha: 10.0, E: 30, limit: 3.5, desc: '석회석 골재 기반 콘크리트',       colorA: '#a8a29e', colorB: '#78716c' },
+      brick:        { name: '벽돌 · 세라믹',       alpha: 6.5,  E: 20, limit: 2.8, desc: '선팽창계수가 낮은 취성 재료',     colorA: '#c27a66', colorB: '#9a5442' },
+      custom:       { name: '직접 설정 (사용자)',  alpha: 12.0, E: 30, limit: 3.5, desc: '원하는 α 값을 직접 조절',         colorA: '#818cf8', colorB: '#4f46e5' },
+    };
+
+    const CONCRETE_REBARS = {
+      steel:     { name: '철근 (강철)',        alpha: 11.5, desc: '콘크리트와 α가 거의 일치 (11~13)', g1: '#64748b', g2: '#1e293b', rib: '#94a3b8' },
+      copper:    { name: '구리 (Cu)',          alpha: 17.0, desc: '콘크리트보다 약 1.4배 더 팽창',    g1: '#fb923c', g2: '#9a3412', rib: '#fdba74' },
+      stainless: { name: '스테인리스강 (304)', alpha: 17.3, desc: '일반 강철보다 훨씬 큰 열팽창',     g1: '#e2e8f0', g2: '#475569', rib: '#f8fafc' },
+      aluminum:  { name: '알루미늄 (Al)',      alpha: 23.0, desc: '콘크리트의 약 2배 가까이 팽창',    g1: '#e5e7eb', g2: '#6b7280', rib: '#ffffff' },
+      invar:     { name: '인바 합금 (저팽창)', alpha: 1.2,  desc: '거의 팽창하지 않아 반대 방향 응력', g1: '#a5b4fc', g2: '#312e81', rib: '#c7d2fe' },
+      custom:    { name: '직접 설정 (사용자)', alpha: 12.0, desc: '원하는 α 값을 직접 조절',           g1: '#38bdf8', g2: '#0369a1', rib: '#bae6fd' },
+    };
+
+    const BULB_GLASSES = {
+      borosilicate: { name: '전구용 유리 (붕규산)', alpha: 3.5,  E: 64, limit: 12.0, desc: '열충격에 강한 특수 유리 (3~4)' },
+      soda:         { name: '일반 유리 (소다석회)', alpha: 9.0,  E: 70, limit: 10.0, desc: '창유리·병유리에 흔히 사용 (≈9)' },
+      quartz:       { name: '석영 유리',            alpha: 0.55, E: 72, limit: 15.0, desc: '열팽창이 극도로 적은 고순도 유리' },
+      custom:       { name: '직접 설정 (사용자)',   alpha: 3.5,  E: 65, limit: 12.0, desc: '원하는 α 값을 직접 조절' },
+    };
+
+    const BULB_WIRES = {
+      kovar:    { name: '코바르 합금 (Kovar)', alpha: 4.9,  desc: 'Fe-Ni-Co 합금, 붕규산 유리 매칭 (4~5)', g1: '#eab308', g2: '#854d0e' },
+      tungsten: { name: '텅스텐 (W)',          alpha: 4.5,  desc: '전구 필라멘트 및 봉입 금속',             g1: '#94a3b8', g2: '#334155' },
+      dumet:    { name: '듀메트선 (Dumet)',    alpha: 9.0,  desc: '일반 유리 전구용 특수 복합선',           g1: '#f59e0b', g2: '#9a3412' },
+      copper:   { name: '구리 (Cu)',           alpha: 17.0, desc: '전기전도도는 좋으나 유리와 큰 차이',     g1: '#fb923c', g2: '#9a3412' },
+      aluminum: { name: '알루미늄 (Al)',       alpha: 23.0, desc: '유리보다 6배 이상 팽창하여 매우 위험',   g1: '#f1f5f9', g2: '#64748b' },
+      custom:   { name: '직접 설정 (사용자)',  alpha: 4.9,  desc: '원하는 α 값을 직접 조절',                g1: '#60a5fa', g2: '#1d4ed8' },
+    };
+
+    const WIN_GLASSES = {
+      normal:       { name: '일반 판유리',         alpha: 9.0, E: 70, limit: 10.0, desc: '가장 흔한 건축용 창유리 (≈9)' },
+      tempered:     { name: '강화 유리',           alpha: 9.0, E: 70, limit: 25.0, desc: '열처리로 강도는 높으나 α는 동일' },
+      borosilicate: { name: '저팽창 특수 유리',    alpha: 3.5, E: 64, limit: 12.0, desc: '내화·실험실용 저팽창 유리' },
+      custom:       { name: '직접 설정 (사용자)',  alpha: 9.0, E: 70, limit: 10.0, desc: '원하는 α 값을 직접 조절' },
+    };
+
+    const WIN_FRAMES = {
+      aluminum: { name: '알루미늄 창틀',       alpha: 23.0, desc: '가볍고 튼튼하나 유리보다 크게 팽창 (≈23)', color1: '#94a3b8', color2: '#475569', hollow: '#e2e8f0' },
+      steel:    { name: '강철 (스틸) 창틀',    alpha: 12.0, desc: '유리와 선팽창계수 차이가 비교적 작음',      color1: '#64748b', color2: '#334155', hollow: '#cbd5e1' },
+      pvc:      { name: 'PVC (플라스틱) 창틀', alpha: 70.0, desc: '열팽창이 매우 커서 넉넉한 유격 필수',       color1: '#f1f5f9', color2: '#94a3b8', hollow: '#ffffff' },
+      wood:     { name: '목재 창틀 (결 방향)', alpha: 5.0,  desc: '유리보다 팽창이 적어 반대 방향 거동',       color1: '#c69c6d', color2: '#7c4d25', hollow: '#e8d2b8' },
+      custom:   { name: '직접 설정 (사용자)',  alpha: 23.0, desc: '원하는 α 값을 직접 조절',                   color1: '#a78bfa', color2: '#5b21b6', hollow: '#ede9fe' },
+    };
+
+    const WIN_BUFFERS = {
+      rubber:    { name: '고무 가스켓 (탄성 재료)',   desc: '신축성 있는 고무로 두 재료의 차이 흡수 (권장)' },
+      clearance: { name: '여유 공간 (유격만 확보)',   desc: '빈 틈을 두어 간섭 방지 (수밀·단열은 취약)' },
+      rigid_glue:{ name: '단단한 접착제 (강체 고정)', desc: '틈 없이 딱딱하게 붙여 열응력을 유리에 직접 전달' },
+    };
+
+    // 각 탭의 초기 조건 (리셋 버튼 기준)
+    const DEFAULTS = {
+      1: { matrix: 'concrete', rebar: 'steel', customMatrixAlpha: 12.0, customRebarAlpha: 12.0 },
+      2: { glass: 'borosilicate', wire: 'kovar', customGlassAlpha: 3.5, customWireAlpha: 4.9 },
+      3: { glass: 'normal', frame: 'aluminum', buffer: 'rubber', customGlassAlpha: 9.0, customFrameAlpha: 23.0 },
+    };
+
+    // 애플리케이션 상태
+    const state = {
+      activeTab: 1,
+      temperature: 0, // -20 ~ 45 (°C), 기준 0°C
+      tab1: { ...DEFAULTS[1] },
+      tab2: { ...DEFAULTS[2] },
+      tab3: { ...DEFAULTS[3] },
+    };
+
+    // 숫자 포맷 도우미
+    const fmt = (n, d = 1) => Number(n).toFixed(d);
+    const fmtSign = (n, d = 2) => (n > 0 ? '+' : '') + Number(n).toFixed(d);
+
+    /*************************************************************************
+     * 2. 물리 계산 엔진
+     *    - 모든 시나리오에서 실제 열팽창(ΔL = L₀·α·ΔT) 및 열응력(σ) 계산
+     *************************************************************************/
+    function getTab1Physics() {
+      const mat = CONCRETE_MATRICES[state.tab1.matrix];
+      const reb = CONCRETE_REBARS[state.tab1.rebar];
+      const alphaM = state.tab1.matrix === 'custom' ? state.tab1.customMatrixAlpha : mat.alpha;
+      const alphaR = state.tab1.rebar === 'custom' ? state.tab1.customRebarAlpha : reb.alpha;
+      const dT = state.temperature;
+      const dAlpha = Math.abs(alphaM - alphaR);
+
+      // L0 = 1m(1000mm) 기준 실제 길이 변화량 (mm)
+      const dLM = 1000 * alphaM * 1e-6 * dT;
+      const dLR = 1000 * alphaR * 1e-6 * dT;
+      const dLDiff = Math.abs(dLM - dLR);
+
+      // 단순화된 1차원 구속 열응력 근사: σ = E_matrix * |Δα| * |ΔT| (MPa)
+      const stress = mat.E * 1e3 * dAlpha * 1e-6 * Math.abs(dT); // GPa*1000 = MPa
+      const limit = mat.limit;
+      const ratio = stress / limit;
+
+      let status = 'safe';
+      if (ratio >= 1.0) status = 'broken';
+      else if (ratio >= 0.65) status = 'warning';
+
+      // 상대 거동 설명
+      let mode = 'neutral';
+      if (dT > 0) mode = alphaR > alphaM ? 'rebar_longer' : alphaM > alphaR ? 'matrix_longer' : 'equal';
+      else if (dT < 0) mode = alphaR > alphaM ? 'rebar_shorter' : alphaM > alphaR ? 'matrix_shorter' : 'equal';
+
+      return { mat, reb, alphaM, alphaR, dT, dAlpha, dLM, dLR, dLDiff, stress, limit, ratio, status, mode };
+    }
+
+    function getTab2Physics() {
+      const glass = BULB_GLASSES[state.tab2.glass];
+      const wire = BULB_WIRES[state.tab2.wire];
+      const alphaG = state.tab2.glass === 'custom' ? state.tab2.customGlassAlpha : glass.alpha;
+      const alphaW = state.tab2.wire === 'custom' ? state.tab2.customWireAlpha : wire.alpha;
+      const dT = state.temperature;
+      const dAlpha = Math.abs(alphaG - alphaW);
+
+      // L0 = 1m 환산 기준 변화량 (직관 비교용) 및 실제 직경 10mm 기준 변화량(μm)
+      const dLG = 1000 * alphaG * 1e-6 * dT;
+      const dLW = 1000 * alphaW * 1e-6 * dT;
+      const dLDiff = Math.abs(dLG - dLW);
+
+      // 원통형 유리-금속 접합부 응력 모델 (기하 계수 k ≈ 0.6)
+      const stress = 0.6 * glass.E * 1e3 * dAlpha * 1e-6 * Math.abs(dT);
+      const limit = glass.limit;
+      const ratio = stress / limit;
+
+      let status = 'safe';
+      if (ratio >= 1.0) status = 'broken';
+      else if (ratio >= 0.65) status = 'warning';
+
+      let mode = 'neutral';
+      if (dT > 0) mode = alphaW > alphaG ? 'wire_push_out' : alphaG > alphaW ? 'glass_pull_out' : 'equal';
+      else if (dT < 0) mode = alphaW > alphaG ? 'wire_shrink_gap' : alphaG > alphaW ? 'glass_crush_in' : 'equal';
+
+      return { glass, wire, alphaG, alphaW, dT, dAlpha, dLG, dLW, dLDiff, stress, limit, ratio, status, mode };
+    }
+
+    function getTab3Physics() {
+      const glass = WIN_GLASSES[state.tab3.glass];
+      const frame = WIN_FRAMES[state.tab3.frame];
+      const bufferKey = state.tab3.buffer;
+      const buffer = WIN_BUFFERS[bufferKey];
+      const alphaG = state.tab3.glass === 'custom' ? state.tab3.customGlassAlpha : glass.alpha;
+      const alphaF = state.tab3.frame === 'custom' ? state.tab3.customFrameAlpha : frame.alpha;
+      const dT = state.temperature;
+      const dAlpha = Math.abs(alphaF - alphaG);
+
+      // 1m(1000mm) 창문 기준 전체 길이 변화량 (mm), 한쪽 끝 상대 이동량은 절반(500mm 기준)
+      const dLF = 1000 * alphaF * 1e-6 * dT;
+      const dLG = 1000 * alphaG * 1e-6 * dT;
+      const relHalfMm = 0.5 * (dLF - dLG); // 양(+)이면 창틀이 유리보다 더 바깥으로 이동(틈 증가)
+      const dLDiff = Math.abs(dLF - dLG);
+
+      const limit = glass.limit;
+      let stress = 0;
+      let capacityRatio = 0;
+      let status = 'safe';
+      let stressReason = '';
+
+      if (bufferKey === 'rigid_glue') {
+        // 단단한 접착제: 변형 구속 계수 약 0.57로 유리에 직접 열응력 전달
+        stress = 0.57 * glass.E * 1e3 * dAlpha * 1e-6 * Math.abs(dT);
+        capacityRatio = stress / limit;
+        if (capacityRatio >= 1.0) {
+          status = 'broken';
+          stressReason = dT > 0 ? (alphaF > alphaG ? '팽창 인장 파손' : '압축 좌굴 파손') : (alphaF > alphaG ? '수축 압박 파손' : '수축 인장 파손');
+        } else if (capacityRatio >= 0.65) {
+          status = 'warning';
+        }
+      } else if (bufferKey === 'rubber') {
+        // 고무 가스켓: 1m 창 기준 최대 약 ±2.0mm 상대 변위를 탄성적으로 흡수
+        const gasketCapMm = 2.0;
+        const absDiff = Math.abs(dLF - dLG);
+        capacityRatio = absDiff / gasketCapMm;
+        // 탄성 반력에 의한 유리 응력은 매우 미미함 (허용 한계 이내 유지)
+        stress = Math.min(0.6, capacityRatio * 0.25);
+        if (capacityRatio > 1.0) {
+          // 극단적인 PVC + 45°C 등의 경우 유격 확대 필요 경고
+          status = 'warning';
+          stressReason = '가스켓 탄성 한계 근접';
+        } else if (capacityRatio >= 0.72) {
+          status = 'safe';
+        }
+      } else {
+        // 여유 공간(유격만 확보): 한쪽 기본 유격 1.0mm(=전체 2.0mm)까지는 무응력
+        const clearanceHalfMm = 1.0;
+        if (relHalfMm < -clearanceHalfMm) {
+          // 창틀이 수축/유리가 팽창하여 유격을 다 메우고 물리적으로 접촉함
+          const interferenceMm = Math.abs(relHalfMm) - clearanceHalfMm;
+          stress = 0.57 * glass.E * 1e3 * (interferenceMm / 500);
+          capacityRatio = stress / limit;
+          if (capacityRatio >= 1.0) {
+            status = 'broken';
+            stressReason = '유격 소진 · 압박 파손';
+          } else {
+            status = 'warning';
+            stressReason = '창틀과 유리 직접 접촉';
+          }
+        } else {
+          // 여유 공간 안에서 자유롭게 이동
+          capacityRatio = Math.min(0.95, Math.abs(relHalfMm) / clearanceHalfMm * 0.45);
+          stress = 0;
+          status = 'safe';
+        }
+      }
+
+      return { glass, frame, buffer, bufferKey, alphaG, alphaF, dT, dAlpha, dLF, dLG, dLDiff, relHalfMm, stress, limit, ratio: capacityRatio, status, stressReason };
+    }
+
+    /*************************************************************************
+     * 3. 컨트롤 패널 렌더링
+     *************************************************************************/
+    function buildOptions(dict, selectedKey) {
+      return Object.entries(dict)
+        .map(([k, v]) => `<option value="${k}" ${k === selectedKey ? 'selected' : ''}>${v.name}${k === 'custom' ? '' : ` (α = ${v.alpha})`}</option>`)
+        .join('');
+    }
+
+    function renderControls() {
+      const container = document.getElementById('controls-container');
+      let html = '';
+
+      if (state.activeTab === 1) {
+        const p = getTab1Physics();
+        html = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div>
+              <label for="t1-matrix" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>외부 구조재 선택</span>
+                <span class="text-xs font-semibold text-indigo-600 tabular-nums">α = ${fmt(p.alphaM)}×10⁻⁶/°C</span>
+              </label>
+              <select id="t1-matrix" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 text-sm font-semibold bg-slate-50 outline-none transition-all">
+                ${buildOptions(CONCRETE_MATRICES, state.tab1.matrix)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1.5">${p.mat.desc}</p>
+              ${state.tab1.matrix === 'custom' ? `
+                <div class="mt-2.5 flex items-center gap-2 bg-indigo-50 px-3 py-2 rounded-lg">
+                  <span class="text-[11px] font-bold text-indigo-700 shrink-0">α 값</span>
+                  <input id="t1-matrix-custom" type="range" min="0.5" max="35" step="0.5" value="${state.tab1.customMatrixAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-indigo-800 w-10 text-right tabular-nums">${fmt(state.tab1.customMatrixAlpha)}</span>
+                </div>` : ''}
+            </div>
+
+            <div>
+              <label for="t1-rebar" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>내부 보강재 선택</span>
+                <span class="text-xs font-semibold text-indigo-600 tabular-nums">α = ${fmt(p.alphaR)}×10⁻⁶/°C</span>
+              </label>
+              <select id="t1-rebar" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-indigo-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 text-sm font-semibold bg-indigo-50/40 outline-none transition-all">
+                ${buildOptions(CONCRETE_REBARS, state.tab1.rebar)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1.5">${p.reb.desc}</p>
+              ${state.tab1.rebar === 'custom' ? `
+                <div class="mt-2.5 flex items-center gap-2 bg-indigo-50 px-3 py-2 rounded-lg">
+                  <span class="text-[11px] font-bold text-indigo-700 shrink-0">α 값</span>
+                  <input id="t1-rebar-custom" type="range" min="0.5" max="35" step="0.5" value="${state.tab1.customRebarAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-indigo-800 w-10 text-right tabular-nums">${fmt(state.tab1.customRebarAlpha)}</span>
+                </div>` : ''}
+            </div>
+          </div>`;
+      } else if (state.activeTab === 2) {
+        const p = getTab2Physics();
+        html = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div>
+              <label for="t2-glass" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>유리 전구 재질 선택</span>
+                <span class="text-xs font-semibold text-cyan-700 tabular-nums">α = ${fmt(p.alphaG)}×10⁻⁶/°C</span>
+              </label>
+              <select id="t2-glass" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-cyan-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 text-sm font-semibold bg-cyan-50/40 outline-none transition-all">
+                ${buildOptions(BULB_GLASSES, state.tab2.glass)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1.5">${p.glass.desc}</p>
+              ${state.tab2.glass === 'custom' ? `
+                <div class="mt-2.5 flex items-center gap-2 bg-cyan-50 px-3 py-2 rounded-lg">
+                  <span class="text-[11px] font-bold text-cyan-800 shrink-0">α 값</span>
+                  <input id="t2-glass-custom" type="range" min="0.5" max="25" step="0.5" value="${state.tab2.customGlassAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-cyan-900 w-10 text-right tabular-nums">${fmt(state.tab2.customGlassAlpha)}</span>
+                </div>` : ''}
+            </div>
+
+            <div>
+              <label for="t2-wire" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>금속 도입선 재질 선택</span>
+                <span class="text-xs font-semibold text-amber-700 tabular-nums">α = ${fmt(p.alphaW)}×10⁻⁶/°C</span>
+              </label>
+              <select id="t2-wire" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 text-sm font-semibold bg-amber-50/40 outline-none transition-all">
+                ${buildOptions(BULB_WIRES, state.tab2.wire)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1.5">${p.wire.desc}</p>
+              ${state.tab2.wire === 'custom' ? `
+                <div class="mt-2.5 flex items-center gap-2 bg-amber-50 px-3 py-2 rounded-lg">
+                  <span class="text-[11px] font-bold text-amber-800 shrink-0">α 값</span>
+                  <input id="t2-wire-custom" type="range" min="0.5" max="30" step="0.5" value="${state.tab2.customWireAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-amber-900 w-10 text-right tabular-nums">${fmt(state.tab2.customWireAlpha)}</span>
+                </div>` : ''}
+            </div>
+          </div>`;
+      } else {
+        const p = getTab3Physics();
+        html = `
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div>
+              <label for="t3-glass" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>창유리 재질</span>
+                <span class="text-xs font-semibold text-cyan-700 tabular-nums">α = ${fmt(p.alphaG)}</span>
+              </label>
+              <select id="t3-glass" class="w-full px-3 py-2.5 rounded-xl border-2 border-cyan-200 focus:border-indigo-500 text-sm font-semibold bg-cyan-50/40 outline-none transition-all">
+                ${buildOptions(WIN_GLASSES, state.tab3.glass)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1">${p.glass.desc}</p>
+              ${state.tab3.glass === 'custom' ? `
+                <div class="mt-2 flex items-center gap-2 bg-cyan-50 px-2.5 py-1.5 rounded-lg">
+                  <span class="text-[11px] font-bold text-cyan-800 shrink-0">α</span>
+                  <input id="t3-glass-custom" type="range" min="0.5" max="25" step="0.5" value="${state.tab3.customGlassAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-cyan-900 w-9 text-right tabular-nums">${fmt(state.tab3.customGlassAlpha)}</span>
+                </div>` : ''}
+            </div>
+
+            <div>
+              <label for="t3-frame" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>창틀 재질</span>
+                <span class="text-xs font-semibold text-slate-600 tabular-nums">α = ${fmt(p.alphaF)}</span>
+              </label>
+              <select id="t3-frame" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-indigo-500 text-sm font-semibold bg-slate-50 outline-none transition-all">
+                ${buildOptions(WIN_FRAMES, state.tab3.frame)}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1">${p.frame.desc}</p>
+              ${state.tab3.frame === 'custom' ? `
+                <div class="mt-2 flex items-center gap-2 bg-violet-50 px-2.5 py-1.5 rounded-lg">
+                  <span class="text-[11px] font-bold text-violet-800 shrink-0">α</span>
+                  <input id="t3-frame-custom" type="range" min="1" max="80" step="1" value="${state.tab3.customFrameAlpha}" class="mini-slider w-full" />
+                  <span class="text-xs font-extrabold text-violet-900 w-9 text-right tabular-nums">${fmt(state.tab3.customFrameAlpha, 0)}</span>
+                </div>` : ''}
+            </div>
+
+            <div>
+              <label for="t3-buffer" class="flex items-center justify-between text-xs sm:text-sm font-bold text-slate-700 mb-1.5">
+                <span>접합 · 완충 방식</span>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${state.tab3.buffer === 'rigid_glue' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">
+                  ${state.tab3.buffer === 'rigid_glue' ? '구속 고정' : state.tab3.buffer === 'rubber' ? '탄성 흡수' : '자유 이동'}
+                </span>
+              </label>
+              <select id="t3-buffer" class="w-full px-3 py-2.5 rounded-xl border-2 border-violet-200 focus:border-indigo-500 text-sm font-semibold bg-violet-50/40 outline-none transition-all">
+                ${Object.entries(WIN_BUFFERS).map(([k, v]) => `<option value="${k}" ${k === state.tab3.buffer ? 'selected' : ''}>${v.name}</option>`).join('')}
+              </select>
+              <p class="text-[11px] text-slate-500 mt-1">${p.buffer.desc}</p>
+            </div>
+          </div>`;
+      }
+
+      container.innerHTML = html;
+      bindControlListeners();
+    }
+
+    function bindControlListeners() {
+      const bind = (id, handler, evt = 'change') => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener(evt, handler);
+      };
+
+      if (state.activeTab === 1) {
+        bind('t1-matrix', (e) => { state.tab1.matrix = e.target.value; renderControls(); updateVisuals(); });
+        bind('t1-rebar',  (e) => { state.tab1.rebar  = e.target.value; renderControls(); updateVisuals(); });
+        bind('t1-matrix-custom', (e) => { state.tab1.customMatrixAlpha = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+        bind('t1-rebar-custom',  (e) => { state.tab1.customRebarAlpha  = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+      } else if (state.activeTab === 2) {
+        bind('t2-glass', (e) => { state.tab2.glass = e.target.value; renderControls(); updateVisuals(); });
+        bind('t2-wire',  (e) => { state.tab2.wire  = e.target.value; renderControls(); updateVisuals(); });
+        bind('t2-glass-custom', (e) => { state.tab2.customGlassAlpha = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+        bind('t2-wire-custom',  (e) => { state.tab2.customWireAlpha  = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+      } else {
+        bind('t3-glass',  (e) => { state.tab3.glass  = e.target.value; renderControls(); updateVisuals(); });
+        bind('t3-frame',  (e) => { state.tab3.frame  = e.target.value; renderControls(); updateVisuals(); });
+        bind('t3-buffer', (e) => { state.tab3.buffer = e.target.value; renderControls(); updateVisuals(); });
+        bind('t3-glass-custom', (e) => { state.tab3.customGlassAlpha = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+        bind('t3-frame-custom', (e) => { state.tab3.customFrameAlpha = parseFloat(e.target.value); updateLabelsOnly(); updateVisuals(); }, 'input');
+      }
+    }
+
+    // 커스텀 슬라이더 조작 시 드롭다운 포커스를 유지하면서 숫자 텍스트만 빠르게 갱신
+    function updateLabelsOnly() {
+      if (state.activeTab === 1) {
+        const mLabel = document.querySelector('label[for="t1-matrix"] span:last-child');
+        const rLabel = document.querySelector('label[for="t1-rebar"] span:last-child');
+        const mcVal = document.getElementById('t1-matrix-custom')?.nextElementSibling;
+        const rcVal = document.getElementById('t1-rebar-custom')?.nextElementSibling;
+        if (mLabel) mLabel.textContent = `α = ${fmt(state.tab1.customMatrixAlpha)}×10⁻⁶/°C`;
+        if (rLabel) rLabel.textContent = `α = ${fmt(state.tab1.customRebarAlpha)}×10⁻⁶/°C`;
+        if (mcVal) mcVal.textContent = fmt(state.tab1.customMatrixAlpha);
+        if (rcVal) rcVal.textContent = fmt(state.tab1.customRebarAlpha);
+      } else if (state.activeTab === 2) {
+        const gLabel = document.querySelector('label[for="t2-glass"] span:last-child');
+        const wLabel = document.querySelector('label[for="t2-wire"] span:last-child');
+        const gcVal = document.getElementById('t2-glass-custom')?.nextElementSibling;
+        const wcVal = document.getElementById('t2-wire-custom')?.nextElementSibling;
+        if (gLabel) gLabel.textContent = `α = ${fmt(state.tab2.customGlassAlpha)}×10⁻⁶/°C`;
+        if (wLabel) wLabel.textContent = `α = ${fmt(state.tab2.customWireAlpha)}×10⁻⁶/°C`;
+        if (gcVal) gcVal.textContent = fmt(state.tab2.customGlassAlpha);
+        if (wcVal) wcVal.textContent = fmt(state.tab2.customWireAlpha);
+      } else {
+        const gLabel = document.querySelector('label[for="t3-glass"] span:last-child');
+        const fLabel = document.querySelector('label[for="t3-frame"] span:last-child');
+        const gcVal = document.getElementById('t3-glass-custom')?.nextElementSibling;
+        const fcVal = document.getElementById('t3-frame-custom')?.nextElementSibling;
+        if (gLabel) gLabel.textContent = `α = ${fmt(state.tab3.customGlassAlpha)}`;
+        if (fLabel) fLabel.textContent = `α = ${fmt(state.tab3.customFrameAlpha)}`;
+        if (gcVal) gcVal.textContent = fmt(state.tab3.customGlassAlpha);
+        if (fcVal) fcVal.textContent = fmt(state.tab3.customFrameAlpha, 0);
+      }
+    }
+
+    /*************************************************************************
+     * 4. 시나리오별 고해상도 인라인 SVG 시각화 생성
+     *************************************************************************/
+
+    // 시나리오 1: 철근 + 콘크리트 절단면
+    function renderConcreteSVG(p) {
+      const cx = 310, cy = 148;
+      const baseLen = 300;
+      const mag = 160; // 시각적 확대 배율 ×160 (모든 범위에서 음수 방지 보장)
+
+      const mLen = Math.max(180, baseLen * (1 + p.alphaM * 1e-6 * p.dT * mag));
+      const rLen = Math.max(180, baseLen * (1 + p.alphaR * 1e-6 * p.dT * mag));
+      const mx = cx - mLen / 2;
+      const rx = cx - rLen / 2;
+      const h = 112;
+      const my = cy - h / 2;
+
+      const isHot = p.dT > 0;
+      const isCold = p.dT < 0;
+      const arrowColor = isHot ? '#ef4444' : '#2563eb';
+      const arrowDir = isHot ? 1 : -1;
+
+      // 콘크리트 골재 텍스처 점(고정 상대위치)
+      const dots = [
+        [0.12, 0.22, 2.6], [0.22, 0.78, 3.0], [0.33, 0.18, 2.0], [0.41, 0.84, 2.5],
+        [0.58, 0.19, 2.8], [0.68, 0.77, 2.2], [0.79, 0.24, 3.2], [0.87, 0.81, 2.4],
+        [0.16, 0.36, 1.8], [0.84, 0.37, 2.1], [0.48, 0.25, 1.9], [0.52, 0.75, 2.3],
+      ].map(([px, py, rad]) => `<circle cx="${mx + mLen * px}" cy="${my + h * py}" r="${rad}" fill="#475569" opacity="0.32" />`).join('');
+
+      // 철근 리브(마디) 렌더링
+      const ribCount = 15;
+      const ribs = Array.from({ length: ribCount }, (_, i) => {
+        const px = rx + (rLen * (i + 0.5)) / ribCount;
+        return `<line x1="${px - 3}" y1="${cy - 11}" x2="${px + 3}" y2="${cy + 11}" stroke="${p.reb.rib}" stroke-width="2" opacity="0.55" />`;
+      }).join('');
+
+      // 열응력 방향 화살표 (좌우 경계면)
+      const drawArrow = (x1, y, x2, color) => {
+        const dir = x2 >= x1 ? 1 : -1;
+        return `
+          <g>
+            <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${color}" stroke-width="3.2" stroke-linecap="round" />
+            <polygon points="${x2},${y} ${x2 - dir * 9},${y - 5.5} ${x2 - dir * 9},${y + 5.5}" fill="${color}" />
+          </g>`;
+      };
+
+      let arrows = '';
+      if (p.dT !== 0) {
+        const aLen = Math.min(34, 14 + Math.abs(p.dT) * 0.45);
+        // 상단 외부 구조재 화살표
+        arrows += drawArrow(cx - mLen / 2 + 46, my + 24, cx - mLen / 2 + 46 - arrowDir * aLen, arrowColor);
+        arrows += drawArrow(cx + mLen / 2 - 46, my + 24, cx + mLen / 2 - 46 + arrowDir * aLen, arrowColor);
+        // 하단 내부 보강재 화살표
+        arrows += drawArrow(cx - 55, my + h - 22, cx - 55 - arrowDir * (aLen * (p.alphaR / Math.max(4, p.alphaM))).toFixed(1), isHot ? '#dc2626' : '#1d4ed8');
+        arrows += drawArrow(cx + 55, my + h - 22, cx + 55 + arrowDir * (aLen * (p.alphaR / Math.max(4, p.alphaM))).toFixed(1), isHot ? '#dc2626' : '#1d4ed8');
+      }
+
+      // 응력 경고/균열 시각 효과
+      let crackSVG = '';
+      if (p.status === 'warning') {
+        crackSVG = `
+          <rect x="${mx - 2}" y="${my - 2}" width="${mLen + 4}" height="${h + 4}" rx="6" fill="none" stroke="#f59e0b" stroke-width="3.5" class="stress-pulse" />
+          <path d="M ${cx - 42} ${my} L ${cx - 38} ${my + 18} L ${cx - 44} ${my + 30}" stroke="#78350f" stroke-width="1.8" fill="none" opacity="0.65" />
+          <path d="M ${cx + 52} ${my + h} L ${cx + 48} ${my + h - 20}" stroke="#78350f" stroke-width="1.8" fill="none" opacity="0.65" />
+        `;
+      } else if (p.status === 'broken') {
+        const gap = Math.min(7, 2.5 + (p.ratio - 1) * 2.5);
+        crackSVG = `
+          <!-- 중앙 파단 균열 -->
+          <path d="M ${cx - gap} ${my - 1} L ${cx - gap + 7} ${my + 26} L ${cx - gap - 5} ${my + 44} L ${cx - gap + 3} ${cy - 12} L ${cx - gap - 2} ${cy + 14} L ${cx - gap + 8} ${my + 86} L ${cx - gap - 4} ${my + h + 1}" fill="none" stroke="#0f172a" stroke-width="4" stroke-linejoin="round" class="crack-line" />
+          <path d="M ${cx + gap} ${my - 1} L ${cx + gap + 5} ${my + 26} L ${cx + gap - 3} ${my + 44} L ${cx + gap + 4} ${cy - 12}" fill="none" stroke="#ef4444" stroke-width="1.6" opacity="0.85" class="crack-line" />
+          <!-- 보조 균열 -->
+          <path d="M ${cx - mLen * 0.28} ${my} L ${cx - mLen * 0.28 - 9} ${my + 22} L ${cx - mLen * 0.28 + 4} ${my + 40}" fill="none" stroke="#1e293b" stroke-width="2.2" class="crack-line" />
+          <path d="M ${cx + mLen * 0.27} ${my + h} L ${cx + mLen * 0.27 + 8} ${my + h - 24} L ${cx + mLen * 0.27 - 3} ${my + h - 42}" fill="none" stroke="#1e293b" stroke-width="2.2" class="crack-line" />
+          <!-- 보강재 경계면 박리 하이라이트 -->
+          <rect x="${cx - mLen / 2}" y="${cy - 14}" width="${mLen}" height="28" fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="6,4" class="stress-pulse" />
+        `;
+      }
+
+      // 온도 배경 뱃지
+      const badgeText = p.dT > 0 ? `☀ 온도 상승 (+${p.dT}°C)` : p.dT < 0 ? `❄ 온도 하강 (${p.dT}°C)` : '기준 상태 (0°C)';
+      const badgeBg = p.dT > 0 ? '#fee2e2' : p.dT < 0 ? '#dbeafe' : '#e2e8f0';
+      const badgeFg = p.dT > 0 ? '#b91c1c' : p.dT < 0 ? '#1d4ed8' : '#334155';
+
+      return `
+        <div class="blueprint-grid relative p-2 sm:p-4">
+          <svg viewBox="0 0 620 275" class="w-full h-auto max-h-[340px] block" role="img" aria-label="철근과 콘크리트 열팽창 단면 시뮬레이션">
+            <defs>
+              <linearGradient id="cFront" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="${p.mat.colorA}" />
+                <stop offset="100%" stop-color="${p.mat.colorB}" />
+              </linearGradient>
+              <linearGradient id="cTop" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#e2e8f0" />
+                <stop offset="100%" stop-color="#cbd5e1" />
+              </linearGradient>
+              <linearGradient id="rebarGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="${p.reb.g1}" />
+                <stop offset="50%" stop-color="${p.reb.g2}" />
+                <stop offset="100%" stop-color="${p.reb.g1}" />
+              </linearGradient>
+              <filter id="dropShadow" x="-10%" y="-10%" width="120%" height="130%">
+                <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#0f172a" flood-opacity="0.16" />
+              </filter>
+            </defs>
+
+            <!-- 상단 안내 뱃지 -->
+            <rect x="16" y="14" width="160" height="28" rx="14" fill="${badgeBg}" />
+            <text x="96" y="32" text-anchor="middle" font-size="12" font-weight="800" fill="${badgeFg}">${badgeText}</text>
+
+            <rect x="478" y="14" width="126" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1" />
+            <text x="541" y="31" text-anchor="middle" font-size="11" font-weight="700" fill="#475569">시각적 확대 ×${mag}</text>
+
+            <!-- 0°C 기준 길이(L₀) 점선 -->
+            <line x1="${cx - baseLen / 2}" y1="62" x2="${cx - baseLen / 2}" y2="232" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.65" />
+            <line x1="${cx + baseLen / 2}" y1="62" x2="${cx + baseLen / 2}" y2="232" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.65" />
+            <text x="${cx - baseLen / 2}" y="246" text-anchor="middle" font-size="10.5" font-weight="700" fill="#64748b">0°C 기준선</text>
+            <text x="${cx + baseLen / 2}" y="246" text-anchor="middle" font-size="10.5" font-weight="700" fill="#64748b">0°C 기준선</text>
+
+            <!-- 콘크리트 3D 절단면 블록 -->
+            <g filter="url(#dropShadow)">
+              <!-- 상단 입체면 -->
+              <polygon points="${mx},${my} ${mx + 14},${my - 14} ${mx + mLen + 14},${my - 14} ${mx + mLen},${my}" fill="url(#cTop)" stroke="#64748b" stroke-width="1" />
+              <!-- 우측 입체면 -->
+              <polygon points="${mx + mLen},${my} ${mx + mLen + 14},${my - 14} ${mx + mLen + 14},${my + h - 14} ${mx + mLen},${my + h}" fill="#475569" stroke="#334155" stroke-width="1" />
+              <!-- 정면 단면 -->
+              <rect x="${mx}" y="${my}" width="${mLen}" height="${h}" rx="3" fill="url(#cFront)" stroke="#475569" stroke-width="1.5" />
+              ${dots}
+            </g>
+
+            <!-- 내부 보강재 터널(어두운 홈) -->
+            <rect x="${mx}" y="${cy - 13}" width="${mLen}" height="26" fill="#0f172a" opacity="0.35" />
+
+            <!-- 내부 보강재(철근/구리/알루미늄 등) -->
+            <rect x="${rx}" y="${cy - 11}" width="${rLen}" height="22" rx="4" fill="url(#rebarGrad)" stroke="#0f172a" stroke-width="1.2" />
+            ${ribs}
+
+            <!-- 양쪽 끝단 돌출/함몰 강조 표시 -->
+            ${Math.abs(rLen - mLen) > 1.5 ? `
+              <rect x="${Math.min(rx, mx)}" y="${cy - 11}" width="${Math.abs(mx - rx)}" height="22" fill="${p.alphaR > p.alphaM && isHot ? '#ef4444' : '#3b82f6'}" opacity="0.28" />
+              <rect x="${Math.min(rx + rLen, mx + mLen)}" y="${cy - 11}" width="${Math.abs((rx + rLen) - (mx + mLen))}" height="22" fill="${p.alphaR > p.alphaM && isHot ? '#ef4444' : '#3b82f6'}" opacity="0.28" />
+            ` : ''}
+
+            <!-- 방향 화살표 -->
+            ${arrows}
+
+            <!-- 균열 & 경고 레이어 -->
+            ${crackSVG}
+
+            <!-- 재료 이름 라벨 -->
+            <rect x="${cx - 56}" y="${my + 6}" width="112" height="20" rx="10" fill="rgba(15,23,42,0.68)" />
+            <text x="${cx}" y="${my + 20}" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">${p.mat.name}</text>
+
+            <rect x="${cx - 58}" y="${cy + 16}" width="116" height="19" rx="9.5" fill="rgba(255,255,255,0.92)" stroke="#cbd5e1" />
+            <text x="${cx}" y="${cy + 29}" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1e293b">${p.reb.name}</text>
+
+            <!-- 하단 범례 -->
+            <g transform="translate(155, 255)">
+              <text x="155" y="10" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">
+                ${p.dT === 0 ? '슬라이더를 움직여 여름(+)/겨울(-) 온도 변화를 확인해 보세요.' :
+                  p.status === 'broken' ? '⚠ 팽창·수축량 차이가 허용 한계를 넘어 경계면 균열 및 분리가 발생했습니다.' :
+                  p.status === 'warning' ? '⚡ 열응력이 상당히 높아졌습니다. 온도가 더 변하면 균열이 생길 수 있습니다.' :
+                  '✓ 두 재료가 거의 같은 비율로 함께 팽창·수축하여 구조가 안정적입니다.'}
+              </text>
+            </g>
+          </svg>
+        </div>`;
+    }
+
+    // 시나리오 2: 유리 전구 유리 + 금속 도입선 (전체 전구 + 접합부 확대도)
+    function renderBulbSVG(p) {
+      const mag = 200; // 시각적 확대 ×200
+      const baseWireHalf = 28;
+      const glassWallThick = 24;
+
+      // 0°C에서는 금속 도입선과 유리 안벽이 빈틈없이 밀봉(반폭 28px)
+      const wireHalf = Math.max(12, baseWireHalf * (1 + p.alphaW * 1e-6 * p.dT * mag));
+      const glassInnerHalf = Math.max(12, baseWireHalf * (1 + p.alphaG * 1e-6 * p.dT * mag));
+      const glassOuterHalf = glassInnerHalf + glassWallThick;
+
+      // 확대 패널 중심
+      const zx = 408, zy = 148;
+      const isHot = p.dT > 0;
+      const isBroken = p.status === 'broken';
+      const isWarn = p.status === 'warning';
+      const diff = wireHalf - glassInnerHalf; // +면 금속이 유리를 밀어냄, -면 금속이 수축해 틈 발생
+
+      // 필라멘트 발광 여부 (파손 시 공기가 유입되어 불이 꺼짐)
+      const bulbLit = !isBroken && p.dT >= 0;
+      const glowOpacity = bulbLit ? Math.min(0.85, 0.25 + p.dT * 0.015) : 0;
+
+      // 응력 화살표
+      let arrows = '';
+      if (p.dT !== 0 && Math.abs(diff) > 0.15) {
+        const pushOut = diff > 0;
+        const aColor = pushOut ? '#ef4444' : '#38bdf8';
+        if (pushOut) {
+          // 금속이 유리를 바깥쪽으로 압박 (인장 균열 위험)
+          arrows = `
+            <line x1="${zx - wireHalf + 4}" y1="${zy}" x2="${zx - wireHalf - 16}" y2="${zy}" stroke="${aColor}" stroke-width="3" stroke-linecap="round" />
+            <polygon points="${zx - wireHalf - 20},${zy} ${zx - wireHalf - 11},${zy - 5} ${zx - wireHalf - 11},${zy + 5}" fill="${aColor}" />
+            <line x1="${zx + wireHalf - 4}" y1="${zy}" x2="${zx + wireHalf + 16}" y2="${zy}" stroke="${aColor}" stroke-width="3" stroke-linecap="round" />
+            <polygon points="${zx + wireHalf + 20},${zy} ${zx + wireHalf + 11},${zy - 5} ${zx + wireHalf + 11},${zy + 5}" fill="${aColor}" />
+          `;
+        } else {
+          // 금속이 더 많이 수축하여 안쪽으로 떨어짐 (박리/누출 위험)
+          arrows = `
+            <line x1="${zx - glassInnerHalf - 14}" y1="${zy}" x2="${zx - wireHalf - 2}" y2="${zy}" stroke="${aColor}" stroke-width="2.8" stroke-linecap="round" />
+            <polygon points="${zx - wireHalf + 1},${zy} ${zx - wireHalf - 7},${zy - 4.5} ${zx - wireHalf - 7},${zy + 4.5}" fill="${aColor}" />
+            <line x1="${zx + glassInnerHalf + 14}" y1="${zy}" x2="${zx + wireHalf + 2}" y2="${zy}" stroke="${aColor}" stroke-width="2.8" stroke-linecap="round" />
+            <polygon points="${zx + wireHalf - 1},${zy} ${zx + wireHalf + 7},${zy - 4.5} ${zx + wireHalf + 7},${zy + 4.5}" fill="${aColor}" />
+          `;
+        }
+      }
+
+      // 공기 유입 입자 (냉각으로 틈 발생 또는 파손 시)
+      const showAirLeak = isBroken && diff < 0;
+      const airLeakSVG = showAirLeak ? `
+        <g fill="#7dd3fc" opacity="0.9">
+          <circle cx="${zx - wireHalf - 2.5}" cy="${zy + 28}" r="2.8" class="leak-particle" />
+          <circle cx="${zx + wireHalf + 2.5}" cy="${zy + 24}" r="2.8" class="leak-particle delay-1" />
+          <circle cx="${zx - wireHalf - 2}" cy="${zy + 18}" r="2.2" class="leak-particle delay-2" />
+          <circle cx="${zx + wireHalf + 2}" cy="${zy + 14}" r="2.2" class="leak-particle" />
+        </g>
+        <text x="${zx}" y="246" text-anchor="middle" font-size="11" font-weight="800" fill="#7dd3fc">↑ 외부 공기 유입 (진공/기밀 파괴)</text>
+      ` : '';
+
+      // 유리 접합부 파손 균열
+      const crackSVG = isBroken ? `
+        <g class="crack-line">
+          <path d="M ${zx - glassInnerHalf} ${zy - 8} L ${zx - glassInnerHalf - 10} ${zy - 20} L ${zx - glassOuterHalf} ${zy - 14}" fill="none" stroke="#f87171" stroke-width="2.8" />
+          <path d="M ${zx - glassInnerHalf} ${zy + 6} L ${zx - glassInnerHalf - 13} ${zy + 16} L ${zx - glassOuterHalf} ${zy + 28}" fill="none" stroke="#ffffff" stroke-width="2.4" />
+          <path d="M ${zx + glassInnerHalf} ${zy - 5} L ${zx + glassInnerHalf + 11} ${zy - 18} L ${zx + glassOuterHalf} ${zy - 26}" fill="none" stroke="#f87171" stroke-width="2.8" />
+          <path d="M ${zx + glassInnerHalf} ${zy + 9} L ${zx + glassInnerHalf + 12} ${zy + 18} L ${zx + glassOuterHalf} ${zy + 10}" fill="none" stroke="#ffffff" stroke-width="2.4" />
+        </g>
+      ` : isWarn ? `
+        <rect x="${zx - glassInnerHalf - 2}" y="${zy - 42}" width="4" height="84" fill="#fbbf24" class="stress-pulse" />
+        <rect x="${zx + glassInnerHalf - 2}" y="${zy - 42}" width="4" height="84" fill="#fbbf24" class="stress-pulse" />
+      ` : '';
+
+      // 겹침 압박 구역 (금속이 유리 벽을 밀고 들어간 경우 시각 강조)
+      const overlapSVG = diff > 0.4 ? `
+        <rect x="${zx - wireHalf}" y="${zy - 44}" width="${diff}" height="88" fill="#ef4444" opacity="${isBroken ? 0.55 : 0.3}" />
+        <rect x="${zx + glassInnerHalf}" y="${zy - 44}" width="${diff}" height="88" fill="#ef4444" opacity="${isBroken ? 0.55 : 0.3}" />
+      ` : '';
+
+      const gapSVG = diff < -0.4 ? `
+        <rect x="${zx - glassInnerHalf}" y="${zy - 44}" width="${Math.abs(diff)}" height="88" fill="#38bdf8" opacity="0.28" />
+        <rect x="${zx + wireHalf}" y="${zy - 44}" width="${Math.abs(diff)}" height="88" fill="#38bdf8" opacity="0.28" />
+      ` : '';
+
+      return `
+        <div class="blueprint-grid-dark relative p-2 sm:p-4">
+          <svg viewBox="0 0 620 275" class="w-full h-auto max-h-[340px] block" role="img" aria-label="유리 전구와 금속 도입선 접합부 열팽창 시뮬레이션">
+            <defs>
+              <radialGradient id="bulbGlow" cx="50%" cy="45%" r="55%">
+                <stop offset="0%" stop-color="#fef08a" stop-opacity="${glowOpacity}" />
+                <stop offset="55%" stop-color="#f59e0b" stop-opacity="${glowOpacity * 0.3}" />
+                <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+              </radialGradient>
+              <linearGradient id="wireGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="${p.wire.g2}" />
+                <stop offset="35%" stop-color="${p.wire.g1}" />
+                <stop offset="65%" stop-color="${p.wire.g1}" />
+                <stop offset="100%" stop-color="${p.wire.g2}" />
+              </linearGradient>
+              <linearGradient id="glassWallL" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.72" />
+                <stop offset="100%" stop-color="#e0f2fe" stop-opacity="0.32" />
+              </linearGradient>
+              <linearGradient id="glassWallR" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.32" />
+                <stop offset="100%" stop-color="#bae6fd" stop-opacity="0.72" />
+              </linearGradient>
+              <linearGradient id="baseMetal" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#64748b" />
+                <stop offset="50%" stop-color="#cbd5e1" />
+                <stop offset="100%" stop-color="#475569" />
+              </linearGradient>
+            </defs>
+
+            <!-- 상단 배지 -->
+            <rect x="16" y="14" width="146" height="26" rx="13" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.22)" />
+            <text x="89" y="31" text-anchor="middle" font-size="11" font-weight="700" fill="#e2e8f0">전체 구조 & 접합부 확대</text>
+
+            <rect x="478" y="14" width="126" height="26" rx="13" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.2)" />
+            <text x="541" y="31" text-anchor="middle" font-size="11" font-weight="700" fill="#bae6fd">시각적 확대 ×${mag}</text>
+
+            <!-- 좌측: 전구 전체 모습 -->
+            <g transform="translate(115, 138)">
+              <!-- 빛 번짐 -->
+              <circle cx="0" cy="-22" r="76" fill="url(#bulbGlow)" />
+              <!-- 유리구 본체 -->
+              <path d="M -26 42 C -26 24 -54 14 -54 -24 C -54 -56 -30 -78 0 -78 C 30 -78 54 -56 54 -24 C 54 14 26 24 26 42 Z"
+                fill="${isBroken ? 'rgba(248,113,113,0.12)' : 'rgba(224,242,254,0.16)'}"
+                stroke="${isBroken ? '#f87171' : '#bae6fd'}" stroke-width="2.2" />
+              <!-- 유리 반사 하이라이트 -->
+              <path d="M -38 -24 C -38 -44 -26 -58 -14 -62" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="3" stroke-linecap="round" />
+              <!-- 필라멘트 및 도입선 -->
+              <path d="M -8 40 L -14 -16 M 8 40 L 14 -16" stroke="#cbd5e1" stroke-width="1.6" />
+              <path d="M -14 -16 Q -8 -26 -4 -16 Q 0 -26 4 -16 Q 8 -26 14 -16" fill="none" stroke="${bulbLit ? '#fef08a' : '#94a3b8'}" stroke-width="${bulbLit ? 2.4 : 1.5}" />
+              <!-- 소켓 베이스 -->
+              <rect x="-24" y="42" width="48" height="34" rx="5" fill="url(#baseMetal)" stroke="#334155" stroke-width="1.2" />
+              <line x1="-24" y1="51" x2="24" y2="51" stroke="#475569" stroke-width="1.5" />
+              <line x1="-24" y1="60" x2="24" y2="60" stroke="#475569" stroke-width="1.5" />
+              <line x1="-24" y1="69" x2="24" y2="69" stroke="#475569" stroke-width="1.5" />
+              <path d="M -12 76 L 12 76 L 8 86 L -8 86 Z" fill="#1e293b" />
+              <!-- 파손 표시 -->
+              ${isBroken ? `<text x="0" y="-10" text-anchor="middle" font-size="11" font-weight="800" fill="#fca5a5">소등</text>` : ''}
+              <!-- 확대 부위 표시 원 -->
+              <circle cx="0" cy="40" r="16" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4,3" />
+            </g>
+
+            <!-- 확대 연결 점선 -->
+            <line x1="130" y1="168" x2="288" y2="58" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5,5" opacity="0.7" />
+            <line x1="130" y1="188" x2="288" y2="238" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5,5" opacity="0.7" />
+
+            <!-- 우측 확대 패널 -->
+            <rect x="278" y="54" width="260" height="188" rx="18" fill="#0b1220" stroke="#334155" stroke-width="2" />
+            <text x="408" y="76" text-anchor="middle" font-size="11.5" font-weight="800" fill="#bae6fd">유리–금속 접합부 단면 확대</text>
+
+            <!-- 유리 튜브 좌/우 벽 -->
+            <rect x="${zx - glassOuterHalf}" y="${zy - 46}" width="${glassWallThick}" height="92" rx="4" fill="url(#glassWallL)" stroke="${isBroken ? '#f87171' : '#7dd3fc'}" stroke-width="2" />
+            <rect x="${zx + glassInnerHalf}" y="${zy - 46}" width="${glassWallThick}" height="92" rx="4" fill="url(#glassWallR)" stroke="${isBroken ? '#f87171' : '#7dd3fc'}" stroke-width="2" />
+
+            <!-- 중앙 금속 도입선 (위/아래로 연장) -->
+            <rect x="${zx - wireHalf}" y="${zy - 62}" width="${wireHalf * 2}" height="124" rx="3" fill="url(#wireGrad)" stroke="#0f172a" stroke-width="1.4" />
+
+            <!-- 간극 / 압박 겹침 영역 -->
+            ${gapSVG}
+            ${overlapSVG}
+
+            <!-- 0°C 기준 밀봉선 (점선) -->
+            <line x1="${zx - baseWireHalf}" y1="${zy - 54}" x2="${zx - baseWireHalf}" y2="${zy + 54}" stroke="#facc15" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.75" />
+            <line x1="${zx + baseWireHalf}" y1="${zy - 54}" x2="${zx + baseWireHalf}" y2="${zy + 54}" stroke="#facc15" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.75" />
+
+            <!-- 균열 & 경고 & 화살표 -->
+            ${crackSVG}
+            ${arrows}
+            ${airLeakSVG}
+
+            <!-- 라벨 지시선 -->
+            <g font-size="10.5" font-weight="700">
+              <text x="${zx - glassOuterHalf - 10}" y="${zy - 18}" text-anchor="end" fill="#7dd3fc">유리</text>
+              <text x="${zx + glassOuterHalf + 10}" y="${zy - 18}" text-anchor="start" fill="#7dd3fc">유리</text>
+              <rect x="${zx - 38}" y="${zy + 52}" width="76" height="19" rx="9" fill="rgba(15,23,42,0.9)" stroke="#475569" />
+              <text x="${zx}" y="${zy + 65}" text-anchor="middle" font-size="10" fill="#fde047">${p.wire.name.split(' ')[0]}</text>
+            </g>
+
+            <!-- 범례 -->
+            <g transform="translate(260, 255)">
+              <rect x="0" y="0" width="10" height="10" rx="2" fill="#7dd3fc" opacity="0.7" />
+              <text x="14" y="9" font-size="10.5" font-weight="600" fill="#cbd5e1">${p.glass.name}</text>
+              <rect x="135" y="0" width="10" height="10" rx="2" fill="${p.wire.g1}" />
+              <text x="149" y="9" font-size="10.5" font-weight="600" fill="#cbd5e1">${p.wire.name}</text>
+              <line x1="270" y1="5" x2="288" y2="5" stroke="#facc15" stroke-width="1.8" stroke-dasharray="3,3" />
+              <text x="293" y="9" font-size="10.5" font-weight="600" fill="#fde68a">0°C 접합선</text>
+            </g>
+          </svg>
+        </div>`;
+    }
+
+    // 시나리오 3: 유리창 + 금속 창틀 + 고무 가스켓 (전체 창문 + 측면 채널 정밀 단면도)
+    function renderWindowSVG(p) {
+      // --- 좌측: 창문 전체 외관 (절대 안전한 소폭 확대) ---
+      const oCx = 118, oCy = 138;
+      const baseWinW = 112, baseWinH = 136;
+      const overScaleF = Math.max(0.92, Math.min(1.08, 1 + p.alphaF * 1e-6 * p.dT * 20));
+      const overScaleG = Math.max(0.94, Math.min(1.06, 1 + p.alphaG * 1e-6 * p.dT * 20));
+      const owF = baseWinW * overScaleF, ohF = baseWinH * overScaleF;
+      const owG = (baseWinW - 22) * overScaleG, ohG = (baseWinH - 22) * overScaleG;
+
+      // --- 우측: 측면 접합부 정밀 단면 확대도 (실제 1m 창 기준 상대 이동량 정밀 매핑) ---
+      // 0°C 기준: 유리 우측 끝 x = 360, 창틀 내부 안벽 x = 388 (기본 간격 28px = 실제 약 1mm 유격 + 탄성 가스켓)
+      const visualMmToPx = 26;
+      const refGlassX = 360;
+      const baseGap = 28;
+      const refFrameInnerX = refGlassX + baseGap; // 388
+
+      const rawFrameShift = 0.5 * p.dLF * visualMmToPx;
+      const rawGlassShift = 0.5 * p.dLG * visualMmToPx;
+
+      let glassEndX = refGlassX + Math.max(-18, Math.min(28, rawGlassShift));
+      let frameInnerX = refFrameInnerX + Math.max(-24, Math.min(48, rawFrameShift));
+      let currentGap = frameInnerX - glassEndX;
+
+      // 물리적 접합/충돌 처리 (물체가 서로 뚫고 지나가는 부자연스러운 현상 원천 차단!)
+      let rubberSquish = 0;
+      let isContacted = false;
+      if (p.bufferKey === 'rigid_glue') {
+        // 단단한 접착제는 두 물질을 빈틈없이 강제 고정 -> 프레임 움직임을 유리가 그대로 받아 변형·응력 발생
+        glassEndX = frameInnerX - baseGap;
+        currentGap = baseGap;
+      } else if (p.bufferKey === 'rubber') {
+        // 고무 가스켓: 최소 압축 두께 8px 유지 (실제로 찌그러지며 팽창/수축 흡수)
+        if (currentGap < 8) {
+          frameInnerX = glassEndX + 8;
+          currentGap = 8;
+          isContacted = true;
+        }
+        // 고무 블록 상하 팽창(포아송 비 효과): 좁아지면 위아래로 불룩해지고, 넓어지면 홀쭉해짐
+        rubberSquish = Math.max(-10, Math.min(18, (baseGap - currentGap) * 0.72));
+      } else {
+        // 여유 공간(유격만 확보): 접촉(0px) 시 창틀이 유리를 직접 압박
+        if (currentGap < 0) {
+          frameInnerX = glassEndX;
+          currentGap = 0;
+          isContacted = true;
+        }
+      }
+
+      const isBroken = p.status === 'broken';
+      const isWarn = p.status === 'warning';
+      const glassTop = 98, glassBottom = 186;
+      const glassHeight = glassBottom - glassTop; // 88px (복층 유리: 좌판 + 공기층 + 우판이 아닌 상하 단면 -> 여기서는 수평 복층 유리 두 겹을 입체적으로 배치!)
+
+      // 우측 창틀 채널 외곽 (ㄷ자 형태)
+      const frameThickness = 20;
+      const frameOuterX = frameInnerX + 54;
+      const channelTop = 64, channelBottom = 220;
+
+      // 고무 가스켓 베지어 곡선(탄성 변형 시각화)
+      const midY = (glassTop + glassBottom) / 2;
+      const gPad = 4;
+      const sideGasketSVG = p.bufferKey === 'rubber' ? `
+        <!-- 고무 가스켓 탄성 완충 블록 (변형 시 포아송 비 효과로 불룩/홀쭉) -->
+        <path d="M ${glassEndX} ${glassTop + gPad}
+                 Q ${glassEndX + currentGap / 2} ${glassTop + gPad - rubberSquish * 0.5} ${frameInnerX} ${glassTop + gPad}
+                 L ${frameInnerX} ${glassBottom - gPad}
+                 Q ${glassEndX + currentGap / 2} ${glassBottom - gPad + rubberSquish * 0.5} ${glassEndX} ${glassBottom - gPad} Z"
+              fill="${isWarn ? '#b45309' : '#1f2937'}" stroke="#111827" stroke-width="1.2" />
+        <!-- 앞뒤(상하) 고무 패킹 스트립 -->
+        <rect x="${glassEndX - 42}" y="${channelTop + frameThickness - 1}" width="52" height="${glassTop - (channelTop + frameThickness) + 2}" rx="3" fill="#334155" />
+        <rect x="${glassEndX - 42}" y="${glassBottom - 1}" width="52" height="${(channelBottom - frameThickness) - glassBottom + 2}" rx="3" fill="#334155" />
+        <!-- 내부 리브(탄성 기공) 표시 -->
+        ${currentGap >= 14 ? `
+          <line x1="${glassEndX + currentGap * 0.35}" y1="${glassTop + 14}" x2="${glassEndX + currentGap * 0.35}" y2="${glassBottom - 14}" stroke="#4b5563" stroke-width="1.5" stroke-dasharray="4,4" />
+          <line x1="${glassEndX + currentGap * 0.65}" y1="${glassTop + 14}" x2="${glassEndX + currentGap * 0.65}" y2="${glassBottom - 14}" stroke="#4b5563" stroke-width="1.5" stroke-dasharray="4,4" />
+        ` : ''}
+      ` : p.bufferKey === 'rigid_glue' ? `
+        <!-- 단단한 접착제 (에폭시) 고정층 -->
+        <rect x="${glassEndX}" y="${glassTop - 8}" width="${currentGap}" height="${glassHeight + 16}" fill="${isBroken ? '#f59e0b' : '#fcd34d'}" stroke="#b45309" stroke-width="1.5" />
+        <rect x="${glassEndX - 38}" y="${channelTop + frameThickness}" width="${38 + currentGap}" height="${glassTop - (channelTop + frameThickness)}" fill="#fde68a" stroke="#d97706" stroke-width="1" />
+        <rect x="${glassEndX - 38}" y="${glassBottom}" width="${38 + currentGap}" height="${(channelBottom - frameThickness) - glassBottom}" fill="#fde68a" stroke="#d97706" stroke-width="1" />
+        <text x="${glassEndX + currentGap / 2}" y="${midY + 4}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#78350f" transform="rotate(-90 ${glassEndX + currentGap / 2} ${midY})">고정 접착제</text>
+      ` : `
+        <!-- 여유 공간(빈 틈) 표시 -->
+        ${currentGap > 10 ? `
+          <line x1="${glassEndX + 2}" y1="${midY}" x2="${frameInnerX - 2}" y2="${midY}" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="2,2" />
+          <text x="${glassEndX + currentGap / 2}" y="${midY - 6}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#0369a1">유격</text>
+        ` : isContacted ? `
+          <line x1="${glassEndX}" y1="${glassTop}" x2="${glassEndX}" y2="${glassBottom}" stroke="#ef4444" stroke-width="4" class="stress-pulse" />
+        ` : ''}
+      `;
+
+      // 열응력 및 이동 방향 화살표 (교과서 그림과 동일하게 상·하단 반대 방향)
+      let arrows = '';
+      if (p.dT !== 0) {
+        const isHot = p.dT > 0;
+        const aColor = isHot ? '#ef4444' : '#2563eb';
+        const dir = isHot ? 1 : -1;
+        // 창틀 화살표
+        arrows += `
+          <line x1="${frameOuterX - 26}" y1="${channelTop - 10}" x2="${frameOuterX - 26 + dir * 22}" y2="${channelTop - 10}" stroke="${aColor}" stroke-width="2.8" stroke-linecap="round" />
+          <polygon points="${frameOuterX - 26 + dir * 26},${channelTop - 10} ${frameOuterX - 26 + dir * 18},${channelTop - 15} ${frameOuterX - 26 + dir * 18},${channelTop - 5}" fill="${aColor}" />
+        `;
+        // 유리 화살표 (길이를 α 비례)
+        const gArrowLen = Math.max(8, Math.min(20, 22 * (p.alphaG / Math.max(9, p.alphaF))));
+        arrows += `
+          <line x1="${glassEndX - 68}" y1="${channelTop - 10}" x2="${glassEndX - 68 + dir * gArrowLen}" y2="${channelTop - 10}" stroke="${isHot ? '#f97316' : '#0284c7'}" stroke-width="2.4" stroke-linecap="round" />
+          <polygon points="${glassEndX - 68 + dir * (gArrowLen + 4)},${channelTop - 10} ${glassEndX - 68 + dir * (gArrowLen - 3)},${channelTop - 14.5} ${glassEndX - 68 + dir * (gArrowLen - 3)},${channelTop - 5.5}" fill="${isHot ? '#f97316' : '#0284c7'}" />
+        `;
+      }
+
+      // 복층 유리 파손 크랙
+      const crackSVG = isBroken ? `
+        <g class="crack-line">
+          <path d="M ${glassEndX - 2} ${glassTop + 18} L ${glassEndX - 28} ${glassTop + 34} L ${glassEndX - 52} ${glassTop + 26} L ${glassEndX - 88} ${glassTop + 44}" fill="none" stroke="#ffffff" stroke-width="2.6" />
+          <path d="M ${glassEndX - 2} ${glassTop + 18} L ${glassEndX - 28} ${glassTop + 34} L ${glassEndX - 42} ${glassBottom - 20} L ${glassEndX - 72} ${glassBottom - 6}" fill="none" stroke="#ef4444" stroke-width="2" />
+          <path d="M ${glassEndX - 28} ${glassTop + 34} L ${glassEndX - 18} ${glassBottom - 8}" fill="none" stroke="#1e293b" stroke-width="1.6" />
+        </g>
+      ` : isWarn ? `
+        <rect x="${glassEndX - 12}" y="${glassTop}" width="12" height="${glassHeight}" fill="#f59e0b" opacity="0.35" class="stress-pulse" />
+      ` : '';
+
+      return `
+        <div class="blueprint-grid relative p-2 sm:p-4">
+          <svg viewBox="0 0 620 275" class="w-full h-auto max-h-[340px] block" role="img" aria-label="유리창과 금속 창틀, 고무 가스켓 열팽창 시뮬레이션">
+            <defs>
+              <linearGradient id="skyGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.82" />
+                <stop offset="50%" stop-color="#e0f2fe" stop-opacity="0.65" />
+                <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0.8" />
+              </linearGradient>
+              <linearGradient id="frameMetalGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="${p.frame.color1}" />
+                <stop offset="100%" stop-color="${p.frame.color2}" />
+              </linearGradient>
+            </defs>
+
+            <!-- 상단 안내 뱃지 -->
+            <rect x="16" y="14" width="144" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1" />
+            <text x="88" y="31" text-anchor="middle" font-size="11" font-weight="700" fill="#475569">창문 전체 & 단면 확대</text>
+
+            <rect x="448" y="14" width="156" height="26" rx="13" fill="#ffffff" stroke="#cbd5e1" />
+            <text x="526" y="31" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">1m 창 기준 상대 이동 시각화</text>
+
+            <!-- 좌측: 창문 전체 외관 -->
+            <g>
+              <!-- 0°C 외곽 기준선 -->
+              <rect x="${oCx - baseWinW / 2}" y="${oCy - baseWinH / 2}" width="${baseWinW}" height="${baseWinH}" rx="4" fill="none" stroke="#64748b" stroke-width="1.3" stroke-dasharray="4,3" opacity="0.6" />
+              <!-- 창틀 본체 -->
+              <rect x="${oCx - owF / 2}" y="${oCy - ohF / 2}" width="${owF}" height="${ohF}" rx="5" fill="url(#frameMetalGrad)" stroke="#334155" stroke-width="1.5" />
+              <!-- 완충재 링 -->
+              <rect x="${oCx - (owF - 14) / 2}" y="${oCy - (ohF - 14) / 2}" width="${Math.max(10, owF - 14)}" height="${Math.max(10, ohF - 14)}" rx="2" fill="${p.bufferKey === 'rubber' ? '#1f2937' : p.bufferKey === 'rigid_glue' ? '#fbbf24' : '#e0f2fe'}" />
+              <!-- 유리 -->
+              <rect x="${oCx - owG / 2}" y="${oCy - ohG / 2}" width="${owG}" height="${ohG}" rx="1.5" fill="url(#skyGlass)" stroke="#0284c7" stroke-width="1" />
+              <!-- 반사광 -->
+              <polygon points="${oCx - owG / 2 + 6},${oCy - ohG / 2 + 6} ${oCx - owG / 2 + 24},${oCy - ohG / 2 + 6} ${oCx - owG / 2 + 6},${oCy - ohG / 2 + 34}" fill="rgba(255,255,255,0.55)" />
+              ${isBroken ? `
+                <path d="M ${oCx - 16} ${oCy - 20} L ${oCx + 4} ${oCy} L ${oCx + 24} ${oCy - 14} M ${oCx + 4} ${oCy} L ${oCx + 18} ${oCy + 28}" fill="none" stroke="#ef4444" stroke-width="2" />
+              ` : ''}
+              <!-- 우측 확대 부위 표시 박스 -->
+              <rect x="${oCx + owF / 2 - 22}" y="${oCy - 18}" width="32" height="36" rx="4" fill="none" stroke="#6366f1" stroke-width="2.2" />
+              <text x="${oCx}" y="232" text-anchor="middle" font-size="11" font-weight="700" fill="#475569">${p.frame.name}</text>
+            </g>
+
+            <!-- 확대 연결 점선 -->
+            <line x1="${oCx + owF / 2 + 10}" y1="${oCy - 18}" x2="246" y2="52" stroke="#6366f1" stroke-width="1.4" stroke-dasharray="5,4" opacity="0.65" />
+            <line x1="${oCx + owF / 2 + 10}" y1="${oCy + 18}" x2="246" y2="236" stroke="#6366f1" stroke-width="1.4" stroke-dasharray="5,4" opacity="0.65" />
+
+            <!-- 우측: 정밀 채널 단면 확대 패널 -->
+            <rect x="242" y="48" width="356" height="190" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.8" />
+            <!-- 내부 클리핑으로 어떤 경우에도 프레임 바깥으로 넘치지 않게 보호 -->
+            <clipPath id="zoomClip">
+              <rect x="244" y="50" width="352" height="186" rx="14" />
+            </clipPath>
+
+            <g clip-path="url(#zoomClip)">
+              <!-- 창틀 ㄷ자 채널 (중공 단열 구조 포함) -->
+              <path d="M ${frameInnerX - 58} ${channelTop}
+                       L ${frameOuterX} ${channelTop}
+                       L ${frameOuterX} ${channelBottom}
+                       L ${frameInnerX - 58} ${channelBottom}
+                       L ${frameInnerX - 58} ${channelBottom - frameThickness}
+                       L ${frameInnerX} ${channelBottom - frameThickness}
+                       L ${frameInnerX} ${channelTop + frameThickness}
+                       L ${frameInnerX - 58} ${channelTop + frameThickness} Z"
+                    fill="url(#frameMetalGrad)" stroke="#334155" stroke-width="1.6" />
+              <!-- 금속 창틀 내부 중공 챔버(실제 샷시 단면 디테일) -->
+              <rect x="${frameInnerX + 10}" y="${channelTop + 14}" width="32" height="${channelBottom - channelTop - 28}" rx="3" fill="${p.frame.hollow}" stroke="#475569" stroke-width="1.2" />
+              <line x1="${frameInnerX + 10}" y1="142" x2="${frameInnerX + 42}" y2="142" stroke="#475569" stroke-width="2" />
+
+              <!-- 0°C 기준 창틀 내벽 점선 -->
+              <line x1="${refFrameInnerX}" y1="${channelTop + 8}" x2="${refFrameInnerX}" y2="${channelBottom - 8}" stroke="#6366f1" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.65" />
+
+              <!-- 복층 유리 (좌측에서 진입하는 2중 판유리 단면) -->
+              <g>
+                <!-- 상부 판유리 -->
+                <rect x="240" y="${glassTop}" width="${glassEndX - 240}" height="28" fill="url(#skyGlass)" stroke="#0284c7" stroke-width="1.5" />
+                <!-- 공기층 간봉 스페이서 -->
+                <rect x="240" y="${glassTop + 28}" width="${Math.max(10, glassEndX - 252)}" height="32" fill="#e2e8f0" opacity="0.45" />
+                <rect x="${Math.max(240, glassEndX - 16)}" y="${glassTop + 28}" width="16" height="32" fill="#64748b" stroke="#334155" stroke-width="1" />
+                <!-- 하부 판유리 -->
+                <rect x="240" y="${glassBottom - 28}" width="${glassEndX - 240}" height="28" fill="url(#skyGlass)" stroke="#0284c7" stroke-width="1.5" />
+              </g>
+
+              <!-- 완충재 (고무 가스켓 / 여유 공간 / 단단한 접착제) -->
+              ${sideGasketSVG}
+
+              <!-- 균열 표시 -->
+              ${crackSVG}
+
+              <!-- 라벨 표시 -->
+              <text x="278" y="${midY + 4}" text-anchor="middle" font-size="11" font-weight="800" fill="#0c4a6e">복층 유리</text>
+              <text x="${frameInnerX + 26}" y="${midY - 8}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#1e293b">창틀</text>
+              <text x="${frameInnerX + 26}" y="${midY + 8}" text-anchor="middle" font-size="9" font-weight="700" fill="#475569">단면</text>
+
+              <!-- 0°C 기준 유리 끝단 점선 -->
+              <line x1="${refGlassX}" y1="${glassTop - 10}" x2="${refGlassX}" y2="${glassBottom + 10}" stroke="#0ea5e9" stroke-width="1.3" stroke-dasharray="3,3" opacity="0.8" />
+            </g>
+
+            <!-- 상단 이동 화살표 -->
+            ${arrows}
+
+            <!-- 하단 범례 및 실시간 간격 표시 -->
+            <g transform="translate(242, 255)">
+              <rect x="0" y="-2" width="10" height="10" rx="2" fill="#7dd3fc" stroke="#0284c7" stroke-width="0.8" />
+              <text x="14" y="7" font-size="10.5" font-weight="700" fill="#334155">유리</text>
+
+              <rect x="52" y="-2" width="10" height="10" rx="2" fill="${p.bufferKey === 'rubber' ? '#1f2937' : p.bufferKey === 'rigid_glue' ? '#fbbf24' : '#e0f2fe'}" stroke="#475569" stroke-width="0.8" />
+              <text x="66" y="7" font-size="10.5" font-weight="700" fill="#334155">${p.bufferKey === 'rubber' ? '고무 가스켓' : p.bufferKey === 'rigid_glue' ? '접착제' : '유격(틈)'}</text>
+
+              <rect x="136" y="-2" width="10" height="10" rx="2" fill="${p.frame.color1}" stroke="#334155" stroke-width="0.8" />
+              <text x="150" y="7" font-size="10.5" font-weight="700" fill="#334155">${p.frame.name.split(' ')[0]}</text>
+
+              <text x="356" y="7" text-anchor="end" font-size="10.5" font-weight="800" fill="#4f46e5" class="tabular-nums">
+                상대 변위(한쪽 끝): ${fmtSign(p.relHalfMm, 3)} mm
+              </text>
+            </g>
+          </svg>
+        </div>`;
+    }
+
+    /*************************************************************************
+     * 5. 실시간 물리량 계기판 & 상태 진단 & 교과서 해설 렌더링
+     *************************************************************************/
+    function renderTelemetry(labelA, dLA, labelB, dLB, dLDiff, dAlpha, stress, limit, ratio, status, extraNote) {
+      const pct = Math.min(100, Math.max(0, ratio * 100));
+      const barColor = status === 'broken' ? 'bg-red-500' : status === 'warning' ? 'bg-amber-500' : 'bg-emerald-500';
+      const txtColor = status === 'broken' ? 'text-red-700' : status === 'warning' ? 'text-amber-700' : 'text-emerald-700';
+
+      return `
+        <div class="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="bg-white rounded-xl p-3 border border-slate-200/80">
+              <div class="text-[11px] font-semibold text-slate-500">선팽창계수 차이 |Δα|</div>
+              <div class="text-base sm:text-lg font-extrabold text-slate-800 mt-0.5 tabular-nums">${fmt(dAlpha, 1)} <span class="text-xs font-semibold text-slate-500">×10⁻⁶/°C</span></div>
+            </div>
+            <div class="bg-white rounded-xl p-3 border border-slate-200/80">
+              <div class="text-[11px] font-semibold text-slate-500 truncate">${labelA} (1m 기준 ΔL)</div>
+              <div class="text-base sm:text-lg font-extrabold ${dLA > 0 ? 'text-red-600' : dLA < 0 ? 'text-blue-600' : 'text-slate-700'} mt-0.5 tabular-nums">${fmtSign(dLA, 3)} <span class="text-xs font-semibold text-slate-500">mm</span></div>
+            </div>
+            <div class="bg-white rounded-xl p-3 border border-slate-200/80">
+              <div class="text-[11px] font-semibold text-slate-500 truncate">${labelB} (1m 기준 ΔL)</div>
+              <div class="text-base sm:text-lg font-extrabold ${dLB > 0 ? 'text-red-600' : dLB < 0 ? 'text-blue-600' : 'text-slate-700'} mt-0.5 tabular-nums">${fmtSign(dLB, 3)} <span class="text-xs font-semibold text-slate-500">mm</span></div>
+            </div>
+            <div class="bg-white rounded-xl p-3 border border-slate-200/80">
+              <div class="text-[11px] font-semibold text-slate-500">팽창·수축량 차이 |ΔL차|</div>
+              <div class="text-base sm:text-lg font-extrabold text-indigo-700 mt-0.5 tabular-nums">${fmt(dLDiff, 3)} <span class="text-xs font-semibold text-slate-500">mm</span></div>
+            </div>
+          </div>
+
+          <!-- 열응력 허용 한계 게이지 -->
+          <div class="bg-white rounded-xl p-3 border border-slate-200/80">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+              <span class="font-bold text-slate-700">${extraNote}</span>
+              <span class="font-extrabold ${txtColor} tabular-nums">
+                ${limit > 0 ? `${fmt(stress, 2)} MPa / 한계 ${fmt(limit, 1)} MPa (${Math.round(ratio * 100)}%)` : `탄성 변위 사용률 ${Math.round(ratio * 100)}%`}
+              </span>
+            </div>
+            <div class="w-full h-3 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full ${barColor} rounded-full transition-all duration-200" style="width: ${pct}%"></div>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderStatusCard(status, title, body) {
+      const styles = {
+        safe:    { box: 'bg-emerald-50 border-emerald-200 text-emerald-900', iconBg: 'bg-emerald-600 text-white', label: '안정' },
+        warning: { box: 'bg-amber-50 border-amber-300 text-amber-950',       iconBg: 'bg-amber-500 text-white',   label: '주의' },
+        broken:  { box: 'bg-red-50 border-red-300 text-red-950',             iconBg: 'bg-red-600 text-white',     label: '파손' },
+      }[status];
+
+      const icon = status === 'safe'
+        ? `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`
+        : status === 'warning'
+        ? `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/></svg>`
+        : `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
+
+      return `
+        <div class="rounded-2xl border p-4 flex items-start gap-3.5 transition-colors ${styles.box}">
+          <div class="shrink-0 w-9 h-9 rounded-xl ${styles.iconBg} flex items-center justify-center shadow-sm mt-0.5">${icon}</div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full ${styles.iconBg}">${styles.label}</span>
+              <h3 class="text-sm sm:text-base font-extrabold">${title}</h3>
+            </div>
+            <p class="text-xs sm:text-sm mt-1 leading-relaxed opacity-95">${body}</p>
+          </div>
+        </div>`;
+    }
+
+    function renderLessonCards(problemText, solutionText) {
+      return `
+        <div class="rounded-2xl bg-rose-50/70 border border-rose-200 p-4">
+          <div class="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg mb-2">
+            <span>문제</span>
+          </div>
+          <p class="text-xs sm:text-sm text-rose-950 leading-relaxed">${problemText}</p>
+        </div>
+        <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4">
+          <div class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-lg mb-2">
+            <span>해결 방법</span>
+          </div>
+          <p class="text-xs sm:text-sm text-emerald-950 leading-relaxed">${solutionText}</p>
+        </div>`;
+    }
+
+    /*************************************************************************
+     * 6. 화면 전체 업데이트 통합 함수
+     *************************************************************************/
+    function updateVisuals() {
+      const tempDisp = document.getElementById('temp-display');
+      tempDisp.textContent = `${state.temperature > 0 ? '+' : ''}${state.temperature}°C`;
+      tempDisp.className = `min-w-[84px] text-center text-base sm:text-lg font-extrabold px-3.5 py-1.5 rounded-xl tabular-nums transition-colors ${
+        state.temperature > 0 ? 'bg-red-100 text-red-700 border border-red-200'
+        : state.temperature < 0 ? 'bg-blue-100 text-blue-700 border border-blue-200'
+        : 'bg-slate-200 text-slate-700 border border-slate-300'
+      }`;
+
+      const canvas = document.getElementById('canvas-container');
+      const telemetry = document.getElementById('telemetry-container');
+      const statusEl = document.getElementById('status-container');
+      const lessonEl = document.getElementById('lesson-container');
+
+      if (state.activeTab === 1) {
+        const p = getTab1Physics();
+        canvas.innerHTML = renderConcreteSVG(p);
+        telemetry.innerHTML = renderTelemetry(p.mat.name, p.dLM, p.reb.name, p.dLR, p.dLDiff, p.dAlpha, p.stress, p.limit, p.ratio, p.status, '추정 열응력 (σ = E·|Δα|·|ΔT|)');
+
+        let title, body;
+        if (p.dT === 0) {
+          title = '기준 온도(0°C) 평형 상태';
+          body = `현재 온도 변화(ΔT)가 0°C이므로 ${p.mat.name}(α=${fmt(p.alphaM)})와 ${p.reb.name}(α=${fmt(p.alphaR)}) 사이에 열응력이 발생하지 않습니다. 슬라이더를 좌우로 움직여 여름과 겨울을 비교해 보세요.`;
+        } else if (p.status === 'broken') {
+          title = p.dT > 0 ? '열응력 한계 초과 · 콘크리트 균열 발생!' : '수축량 차이 과다 · 경계면 균열 및 분리!';
+          body = `${p.mat.name}와 ${p.reb.name}의 선팽창계수 차이(|Δα|=${fmt(p.dAlpha)})가 커서 <strong>${fmt(p.stress, 2)} MPa</strong>의 열응력이 작용했습니다. ${p.reb.name}이(가) 외부 구조재와 ${p.alphaR > p.alphaM ? '더 많이 변형' : '훨씬 적게 변형'}하며 내부에 균열이 생겼습니다.`;
+        } else if (p.status === 'warning') {
+          title = '열응력 주의 (허용 한계 접근)';
+          body = `두 재료의 팽창·수축량 차이로 경계면에 상당한 힘(<strong>${fmt(p.stress, 2)} MPa</strong>)이 쌓여 있습니다. 일교차나 계절 변화가 조금만 더 커지면 균열이 발생할 수 있습니다.`;
+        } else {
+          title = '안정적인 복합 구조 유지';
+          body = `선팽창계수 차이가 작아(|Δα|=${fmt(p.dAlpha)}) 온도가 ${state.temperature > 0 ? `+${state.temperature}°C로 상승` : `${state.temperature}°C로 하강`}해도 두 재료가 거의 함께 팽창·수축합니다.`;
+        }
+
+        statusEl.innerHTML = renderStatusCard(p.status, title, body);
+        lessonEl.innerHTML = renderLessonCards(
+          '콘크리트와 내부 금속의 팽창·수축량이 다르면 경계면에 열응력이 생겨 균열이나 분리가 발생할 수 있습니다.',
+          '<strong>선팽창계수가 비슷한 재료</strong>(콘크리트 10~13, 철근 11~13 ×10⁻⁶/°C)를 선택하여 두 재료가 함께 팽창·수축하도록 합니다.'
+        );
+      } else if (state.activeTab === 2) {
+        const p = getTab2Physics();
+        canvas.innerHTML = renderBulbSVG(p);
+        telemetry.innerHTML = renderTelemetry(p.glass.name, p.dLG, p.wire.name, p.dLW, p.dLDiff, p.dAlpha, p.stress, p.limit, p.ratio, p.status, '유리–금속 접합부 열응력 (σ ≈ 0.6·E·|Δα|·|ΔT|)');
+
+        let title, body;
+        if (p.dT === 0) {
+          title = '기준 온도(0°C) 기밀 유지 상태';
+          body = `현재 ${p.glass.name}(α=${fmt(p.alphaG)})와 ${p.wire.name}(α=${fmt(p.alphaW)})가 완전히 밀봉되어 있습니다. 온도를 조절해 접합부의 응력 변화를 관찰해 보세요.`;
+        } else if (p.status === 'broken') {
+          title = p.alphaW > p.alphaG && p.dT < 0 ? '접합부 박리 · 외부 공기 누출 (소등)!' : '유리 접합부 균열 · 진공 파괴 (소등)!';
+          body = `두 재료의 팽창·수축량 차이가 허용 한계를 초과했습니다(<strong>${fmt(p.stress, 2)} MPa</strong>). ${
+            p.dT > 0 && p.alphaW > p.alphaG ? '금속 도입선이 유리보다 크게 팽창하며 유리를 바깥쪽으로 밀어 깨뜨렸습니다.'
+            : p.dT < 0 && p.alphaW > p.alphaG ? '금속 도입선이 유리보다 크게 수축하며 틈이 벌어져 외부 공기가 새어 들어갔습니다.'
+            : '유리가 금속선과 다르게 변형하며 접합부가 파손되었습니다.'}`;
+        } else if (p.status === 'warning') {
+          title = '접합부 열응력 누적 주의';
+          body = `현재 <strong>${fmt(p.stress, 2)} MPa</strong>의 열응력이 접합부에 작용 중입니다. 참고로 실제 백열전구는 점등 시 100°C 이상 가열되므로, 상온 범위에서도 응력이 높게 나타나는 조합은 실제 전구 제작에 사용할 수 없습니다.`;
+        } else {
+          title = '안전한 유리–금속 기밀 봉합 상태';
+          body = `${p.glass.name}(α=${fmt(p.alphaG)})와 ${p.wire.name}(α=${fmt(p.alphaW)})의 선팽창계수가 매우 비슷하여, 온도가 변해도 열응력이 허용 한계의 ${Math.round(p.ratio * 100)}% 수준으로 안정적입니다. (전구용 유리+코바르 또는 일반 유리+듀메트선을 비교해 보세요!)`;
+        }
+
+        statusEl.innerHTML = renderStatusCard(p.status, title, body);
+        lessonEl.innerHTML = renderLessonCards(
+          '유리와 금속의 팽창·수축량이 다르면 접합부에 응력이 생겨 유리가 갈라지거나 공기가 새어 나올 수 있습니다.',
+          '유리와 선팽창계수가 비슷한 금속(예: 붕규산 유리에는 <strong>코바르 합금</strong>·텅스텐, 일반 유리에는 듀메트선)을 특별히 선택해 열응력을 최소화합니다.'
+        );
+      } else {
+        const p = getTab3Physics();
+        canvas.innerHTML = renderWindowSVG(p);
+        const gaugeLabel = p.bufferKey === 'rubber'
+          ? '고무 가스켓 탄성 흡수 용량 사용률 (1m 창 기준 ±2.0mm)'
+          : p.bufferKey === 'clearance'
+          ? '유격 여유율 및 접촉 열응력'
+          : '유리 강체 구속 열응력 (σ ≈ 0.57·E·|Δα|·|ΔT|)';
+        telemetry.innerHTML = renderTelemetry(p.glass.name, p.dLG, p.frame.name, p.dLF, p.dLDiff, p.dAlpha, p.stress, p.bufferKey === 'rubber' ? 0 : p.limit, p.ratio, p.status, gaugeLabel);
+
+        let title, body;
+        if (p.dT === 0) {
+          title = '기준 온도(0°C) 설치 상태';
+          body = `${p.frame.name}(α=${fmt(p.alphaF)})와 ${p.glass.name}(α=${fmt(p.alphaG)}) 사이에 <strong>${p.buffer.name}</strong>이 적용된 상태입니다. 겨울철(-20°C)과 여름철(+45°C)에서 단면 확대도를 비교해 보세요.`;
+        } else if (p.bufferKey === 'rubber') {
+          if (p.status === 'warning') {
+            title = '탄성 한계 근접 · 더 넓은 유격 필요';
+            body = `${p.frame.name}(α=${fmt(p.alphaF)})와 유리의 팽창량 차이가 <strong>${fmt(p.dLDiff, 3)} mm</strong>로 매우 커서 일반 고무 가스켓의 흡수 범위를 벗어났습니다. 실제 PVC 샷시 등은 내부 철제 보강재와 더 넉넉한 시공 유격을 함께 사용합니다.`;
+          } else {
+            title = p.dT > 0 ? '고무 가스켓이 팽창 차이를 안전하게 흡수 중' : '고무 가스켓이 수축 차이를 안전하게 흡수 중';
+            body = `${p.frame.name}가 유리보다 ${p.alphaF > p.alphaG ? '더 크게' : '더 적게'} 변형하지만, 탄성 있는 고무 가스켓이 유연하게 변형하며(한쪽 상대 변위 <strong>${fmtSign(p.relHalfMm, 3)} mm</strong>) 유리에 가해지는 열응력을 차단합니다.`;
+          }
+        } else if (p.bufferKey === 'clearance') {
+          if (p.status === 'broken') {
+            title = `유격 소진 · 유리 파손 (${p.stressReason})`;
+            body = `확보해 둔 유격(한쪽 1.0mm)이 모두 줄어들어 창틀이 유리를 직접 압박했습니다(<strong>${fmt(p.stress, 2)} MPa</strong>).`;
+          } else if (p.status === 'warning') {
+            title = '창틀과 유리 직접 접촉 주의';
+            body = `여유 공간이 모두 소진되어 창틀과 유리가 맞닿았습니다. 추가 온도 변화 시 유리 파손 위험이 있습니다.`;
+          } else {
+            title = '여유 공간 안에서 자유롭게 이동 중';
+            body = `두 재료가 간섭 없이 움직일 공간이 남아 있어 열응력이 전달되지 않습니다. 다만 빈 틈만으로는 비·바람 차단과 단열에 불리하므로 실제 창호에서는 <strong>고무 가스켓</strong>으로 빈 틈을 메워 줍니다.`;
+          }
+        } else {
+          if (p.status === 'broken') {
+            title = `유리 파손! (${p.stressReason})`;
+            body = `창틀과 유리의 선팽창계수 차이(|Δα|=${fmt(p.dAlpha)})가 큰데 단단한 접착제로 빈틈없이 고정되어, <strong>${fmt(p.stress, 2)} MPa</strong>의 열응력이 유리에 그대로 전달되어 균열이 발생했습니다.`;
+          } else if (p.status === 'warning') {
+            title = '유리 균열 위험 (높은 구속 열응력)';
+            body = `단단한 접착제가 두 재료의 움직임을 막아 유리에 <strong>${fmt(p.stress, 2)} MPa</strong>의 응력이 쌓였습니다. 일반 판유리 대신 강화 유리를 선택하거나 고무 가스켓으로 교체해 비교해 보세요.`;
+          } else {
+            title = '허용 한계 이내 (응력 누적 상태)';
+            body = `아직 파손되지는 않았지만 단단한 접착제 때문에 유리에 <strong>${fmt(p.stress, 2)} MPa</strong>의 열응력이 걸려 있습니다. 온도가 더 변하거나 일교차가 누적되면 미세 균열이 생길 수 있습니다.`;
+          }
+        }
+
+        statusEl.innerHTML = renderStatusCard(p.status, title, body);
+        lessonEl.innerHTML = renderLessonCards(
+          '금속 창틀(알루미늄 ≈23)과 유리(≈9)는 팽창량이 크게 달라, 빈틈없이 단단히 고정하면 유리가 압박되거나 당겨져 균열이 생길 수 있습니다.',
+          '<strong>고무 가스켓</strong>과 같은 탄성 재료를 사용하고 적절한 여유 공간을 두어 온도 변화에 따른 팽창·수축량 차이를 흡수하게 합니다.'
+        );
+      }
+    }
+
+    /*************************************************************************
+     * 7. 탭 전환 / 온도 슬라이더 / 리셋 이벤트 연결
+     *************************************************************************/
+    function updateTabStyles() {
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        const tabNum = parseInt(btn.dataset.tab, 10);
+        const badge = btn.querySelector('.tab-badge');
+        if (tabNum === state.activeTab) {
+          btn.classList.add('bg-white', 'text-indigo-700', 'border-b-[3px]', 'border-indigo-600');
+          btn.classList.remove('text-slate-500', 'hover:bg-slate-100');
+          badge.classList.add('bg-indigo-600', 'text-white');
+          badge.classList.remove('bg-slate-200', 'text-slate-600');
+        } else {
+          btn.classList.remove('bg-white', 'text-indigo-700', 'border-b-[3px]', 'border-indigo-600');
+          btn.classList.add('text-slate-500', 'hover:bg-slate-100');
+          badge.classList.remove('bg-indigo-600', 'text-white');
+          badge.classList.add('bg-slate-200', 'text-slate-600');
+        }
+      });
+    }
+
+    function switchTab(tabNum) {
+      state.activeTab = tabNum;
+      state.temperature = 0;
+      document.getElementById('temp-slider').value = 0;
+      updateTabStyles();
+      renderControls();
+      updateVisuals();
+    }
+
+    function resetCurrentScenario() {
+      state.temperature = 0;
+      document.getElementById('temp-slider').value = 0;
+      if (state.activeTab === 1) state.tab1 = { ...DEFAULTS[1] };
+      else if (state.activeTab === 2) state.tab2 = { ...DEFAULTS[2] };
+      else state.tab3 = { ...DEFAULTS[3] };
+      renderControls();
+      updateVisuals();
+    }
+
+    function init() {
+      // 탭 클릭 이벤트
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(parseInt(btn.dataset.tab, 10)));
+      });
+
+      // 온도 슬라이더 입력
+      const slider = document.getElementById('temp-slider');
+      slider.addEventListener('input', (e) => {
+        state.temperature = parseInt(e.target.value, 10);
+        updateVisuals();
+      });
+
+      // 빠른 온도 버튼
+      document.querySelectorAll('.quick-temp').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = parseInt(btn.dataset.temp, 10);
+          state.temperature = val;
+          slider.value = val;
+          updateVisuals();
+        });
+      });
+
+      // 초기화 버튼
+      document.getElementById('btn-reset').addEventListener('click', resetCurrentScenario);
+
+      // 초기 화면 렌더링
+      updateTabStyles();
+      renderControls();
+      updateVisuals();
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
